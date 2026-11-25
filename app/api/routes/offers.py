@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import ColumnElement, and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SessionDep
@@ -10,6 +10,7 @@ from app.db.models import Application, CVVersion, ScoringFailure, Source
 from app.db.models import MatchScore as MatchScoreModel
 from app.db.models import Offer as OfferModel
 from app.db.profile_repo import get_active_profile
+from app.ingestion.expiry import expired_clause, offer_is_expired
 from app.schemas.match_score import MatchScoreResponse
 from app.schemas.offer import (
     DeleteOffersResponse,
@@ -34,6 +35,8 @@ _NO_ACTIVE_PROFILE_ID = -1
 def _offer_summary(
     offer: OfferModel, source: str, score_percent: int | None = None
 ) -> OfferSummary:
+    # `source` is the connector key (falling back to the Source name), which is what
+    # `offer_is_expired` needs to tell snapshot sources from job boards.
     return OfferSummary(
         id=offer.id,
         source=source,
@@ -48,6 +51,10 @@ def _offer_summary(
         salary_max=offer.salary_max,
         salary_currency=offer.salary_currency,
         contract_type=offer.contract_type,
+        salary_net_min=offer.salary_net_min,
+        salary_net_max=offer.salary_net_max,
+        salary_gross_min=offer.salary_gross_min,
+        salary_gross_max=offer.salary_gross_max,
         posted_at=offer.posted_at,
         industry_tags=offer.industry_tags or [],
         created_at=offer.created_at,
@@ -55,6 +62,8 @@ def _offer_summary(
         hide=offer.hide,
         notes=offer.notes,
         link_opened_at=offer.link_opened_at,
+        closed_at=offer.closed_at,
+        expired=offer_is_expired(offer, source),
         score_percent=score_percent,
     )
 
@@ -103,6 +112,19 @@ def _match_score_response(row: MatchScoreModel) -> MatchScoreResponse:
     )
 
 
+def _apply_visibility_filters(
+    stmt: Select[Any], *, applied: bool | None, show_hidden: bool, show_expired: bool
+) -> Select[Any]:
+    if applied is not None:
+        stmt = stmt.where(OfferModel.applied == applied)
+    if not show_hidden:
+        stmt = stmt.where(OfferModel.hide.is_(False))
+    if not show_expired:
+        # Applied offers stay visible even once expired, so they are never lost track of.
+        stmt = stmt.where(or_(~expired_clause(), OfferModel.applied.is_(True)))
+    return stmt
+
+
 @router.get("/offers")
 async def list_offers(
     session: SessionDep,
@@ -123,6 +145,14 @@ async def list_offers(
         ge=0,
         description="Minimum salary (PLN, monthly gross) an offer's range must meet or exceed",
     ),
+    min_net_salary: int | None = Query(
+        default=None,
+        ge=0,
+        description=(
+            "Minimum estimated monthly take-home pay (PLN) an offer's net range must reach; "
+            "offers without a net estimate are excluded whenever this is set"
+        ),
+    ),
     min_score: int | None = Query(
         default=None,
         ge=0,
@@ -134,6 +164,13 @@ async def list_offers(
     ),
     applied: bool | None = Query(default=None),
     show_hidden: bool = Query(default=False),
+    show_expired: bool = Query(
+        default=False,
+        description=(
+            "Include expired offers (closed on their careers board, or job-board offers older "
+            "than the configured max age); applied offers are always included"
+        ),
+    ),
     order_by: Literal["posted_at", "score_percent"] = Query(
         default="posted_at",
         description="Field to sort the full result set by before paginating",
@@ -184,12 +221,21 @@ async def list_offers(
                 and_(OfferModel.salary_max.is_(None), OfferModel.salary_min >= min_salary),
             )
         )
+    if min_net_salary is not None:
+        stmt = stmt.where(
+            or_(
+                OfferModel.salary_net_max >= min_net_salary,
+                and_(
+                    OfferModel.salary_net_max.is_(None),
+                    OfferModel.salary_net_min >= min_net_salary,
+                ),
+            )
+        )
     if min_score is not None:
         stmt = stmt.where(latest_score.c.score_percent >= min_score)
-    if applied is not None:
-        stmt = stmt.where(OfferModel.applied == applied)
-    if not show_hidden:
-        stmt = stmt.where(OfferModel.hide.is_(False))
+    stmt = _apply_visibility_filters(
+        stmt, applied=applied, show_hidden=show_hidden, show_expired=show_expired
+    )
 
     total = (await session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
 

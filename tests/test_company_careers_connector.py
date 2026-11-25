@@ -13,6 +13,7 @@ from app.connectors.company_careers import (
     load_companies,
 )
 from app.connectors.http import BlockedFetchError
+from app.ingestion.expiry import SnapshotTracking
 from app.ingestion.normalize import COMPANY_CAREERS
 from app.ingestion.registry import CONNECTOR_REGISTRY
 
@@ -365,3 +366,44 @@ def test_company_entry_defaults_to_global_lever_region() -> None:
 
     assert entry.region == "global"
     assert entry.country is None
+
+
+def test_fetch_page_records_snapshot_only_for_successfully_fetched_companies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connector = _connector(
+        tmp_path,
+        [
+            {"name": "Broken", "ats": "greenhouse", "slug": "broken"},
+            {"name": "Acme", "ats": "greenhouse", "slug": "acme"},
+        ],
+    )
+    _stub_fetch_json(
+        monkeypatch,
+        {
+            "https://boards-api.greenhouse.io/v1/boards/broken/jobs": None,
+            "https://boards-api.greenhouse.io/v1/boards/acme/jobs": GREENHOUSE_PAYLOAD,
+        },
+    )
+    tracking = SnapshotTracking()
+    connector._tracking = tracking
+
+    connector.fetch_page({}, 0, 100)
+    connector.fetch_page({}, 1, 100)
+
+    assert tracking.fetched_prefixes == {"greenhouse:acme:"}
+    # Every job the board lists counts as "still open", including ones outside the region.
+    assert tracking.seen_external_ids == {"greenhouse:acme:1", "greenhouse:acme:2"}
+
+
+def test_fetch_page_without_active_run_records_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connector = _connector(tmp_path, [{"name": "Acme", "ats": "greenhouse", "slug": "acme"}])
+    _stub_fetch_json(
+        monkeypatch, {"https://boards-api.greenhouse.io/v1/boards/acme/jobs": GREENHOUSE_PAYLOAD}
+    )
+
+    connector.fetch_page({}, 0, 100)
+
+    assert connector._tracking is None

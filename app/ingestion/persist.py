@@ -11,6 +11,7 @@ from app.db.models import Offer as OfferModel
 from app.dlq.service import record_failure
 from app.dlq.types import FailureType
 from app.ingestion.dedup import compute_dedup_hash, normalize_canonical_url
+from app.ingestion.salary_pl import estimate
 from app.schemas.offer import Offer
 
 logger = logging.getLogger(__name__)
@@ -83,9 +84,24 @@ async def persist_offer(
         return content_duplicate, False
 
     dedup_hash = compute_dedup_hash(offer)
+    salary = estimate(
+        salary_min=offer.salary_min,
+        salary_max=offer.salary_max,
+        currency=offer.salary_currency,
+        contract_type=offer.contract_type,
+        raw_payload=raw_payload,
+    )
     stmt = (
         pg_insert(OfferModel)
-        .values(dedup_hash=dedup_hash, raw_payload=raw_payload, **offer.model_dump())
+        .values(
+            dedup_hash=dedup_hash,
+            raw_payload=raw_payload,
+            salary_net_min=salary.net_min,
+            salary_net_max=salary.net_max,
+            salary_gross_min=salary.gross_min,
+            salary_gross_max=salary.gross_max,
+            **offer.model_dump(),
+        )
         .on_conflict_do_nothing(index_elements=[OfferModel.dedup_hash])
         .returning(OfferModel.id)
     )

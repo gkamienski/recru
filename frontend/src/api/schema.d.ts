@@ -699,6 +699,20 @@ export interface components {
       salary_currency: string | null;
       /** Contract Type */
       contract_type: string | null;
+      /**
+       * Salary Net Min
+       * @description Estimated monthly take-home pay (PLN), see salary_pl.py
+       */
+      salary_net_min?: number | null;
+      /** Salary Net Max */
+      salary_net_max?: number | null;
+      /**
+       * Salary Gross Min
+       * @description Monthly UoP gross, or B2B invoice amount without VAT (PLN)
+       */
+      salary_gross_min?: number | null;
+      /** Salary Gross Max */
+      salary_gross_max?: number | null;
       /** Posted At */
       posted_at: string | null;
       /** Industry Tags */
@@ -716,6 +730,14 @@ export interface components {
       notes: string | null;
       /** Link Opened At */
       link_opened_at: string | null;
+      /** Closed At */
+      closed_at?: string | null;
+      /**
+       * Expired
+       * @description No longer open: removed from its company's careers board (closed_at set), or a job-board offer older than the configured max age
+       * @default false
+       */
+      expired?: boolean;
       /**
        * Score Percent
        * @description Active profile's most recent match score (0-100) for this offer, if scored
@@ -782,6 +804,20 @@ export interface components {
       salary_currency: string | null;
       /** Contract Type */
       contract_type: string | null;
+      /**
+       * Salary Net Min
+       * @description Estimated monthly take-home pay (PLN), see salary_pl.py
+       */
+      salary_net_min?: number | null;
+      /** Salary Net Max */
+      salary_net_max?: number | null;
+      /**
+       * Salary Gross Min
+       * @description Monthly UoP gross, or B2B invoice amount without VAT (PLN)
+       */
+      salary_gross_min?: number | null;
+      /** Salary Gross Max */
+      salary_gross_max?: number | null;
       /** Posted At */
       posted_at: string | null;
       /** Industry Tags */
@@ -799,6 +835,14 @@ export interface components {
       notes: string | null;
       /** Link Opened At */
       link_opened_at: string | null;
+      /** Closed At */
+      closed_at?: string | null;
+      /**
+       * Expired
+       * @description No longer open: removed from its company's careers board (closed_at set), or a job-board offer older than the configured max age
+       * @default false
+       */
+      expired?: boolean;
       /**
        * Score Percent
        * @description Active profile's most recent match score (0-100) for this offer, if scored
@@ -1503,10 +1547,14 @@ export interface operations {
         seniority?: string | null;
         /** @description Minimum salary (PLN, monthly gross) an offer's range must meet or exceed */
         min_salary?: number | null;
+        /** @description Minimum estimated monthly take-home pay (PLN) an offer's net range must reach; offers without a net estimate are excluded whenever this is set */
+        min_net_salary?: number | null;
         /** @description Minimum acceptable match score percentage for the active profile; keeps offers scored at least this well (unscored offers are excluded whenever this is set) */
         min_score?: number | null;
         applied?: boolean | null;
         show_hidden?: boolean;
+        /** @description Include expired offers (closed on their careers board, or job-board offers older than the configured max age); applied offers are always included */
+        show_expired?: boolean;
         /** @description Field to sort the full result set by before paginating */
         order_by?: 'posted_at' | 'score_percent';
         order?: 'asc' | 'desc';

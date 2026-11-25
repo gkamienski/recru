@@ -2,7 +2,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Callable, Collection
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
@@ -116,10 +116,67 @@ def _system_prompt() -> str:
     )
 
 
+_NO_DESCRIPTION_NOTE = (
+    "Note: this offer has no job description (the source only provides title, company, "
+    "location and similar fields). Do not assume the tech stack: score skill_match around 0.5 "
+    "unless the title itself settles it, and say in the rationale that the description was "
+    "unavailable."
+)
+
+# Keys under which listing APIs put an offer's technologies/requirements (e.g. JustJoin.it's
+# skill lists, NoFluffJobs' `technology`/`tiles`). Matched case-insensitively anywhere in the
+# raw payload; every string below such a key counts as skill text.
+_SKILL_KEY_RE = re.compile(r"skill|technolog|stack|tiles|tags|requirement", re.IGNORECASE)
+_MAX_SKILL_TEXT = 1500
+
+
+def _strings_under(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() and not value.startswith("http") else []
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in _strings_under(item)]
+    if isinstance(value, list):
+        return [text for item in value for text in _strings_under(item)]
+    return []
+
+
+def payload_skill_text(raw_payload: Any) -> str | None:
+    """Skill-like strings from a source's raw payload, for offers without a description."""
+    found: list[str] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if _SKILL_KEY_RE.search(str(key)):
+                    found.extend(_strings_under(item))
+                else:
+                    walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(raw_payload)
+    unique = list(dict.fromkeys(found))
+    return ", ".join(unique)[:_MAX_SKILL_TEXT] if unique else None
+
+
+def with_listing_skills(offer: Offer, raw_payload: Any) -> Offer:
+    """Give a description-less offer its source's skill list as a stand-in description, so
+    the hard-skill pre-filter and the LLM both see the tech stack. Offers that already have a
+    description, or whose payload carries no skills, are returned unchanged."""
+    if offer.description and offer.description.strip():
+        return offer
+    skills = payload_skill_text(raw_payload)
+    if skills is None:
+        return offer
+    return offer.model_copy(update={"description": f"Skills listed by the source: {skills}"})
+
+
 def _build_messages(profile: Profile, offer: Offer) -> list[BaseMessage]:
+    note = "" if offer.description and offer.description.strip() else f"\n\n{_NO_DESCRIPTION_NOTE}"
     human_content = (
         f"Candidate Profile:\n{profile.model_dump_json(indent=2)}\n\n"
-        f"Job Offer:\n{offer.model_dump_json(indent=2)}"
+        f"Job Offer:\n{offer.model_dump_json(indent=2)}{note}"
     )
     return [SystemMessage(content=_system_prompt()), HumanMessage(content=human_content)]
 
@@ -250,6 +307,10 @@ def _prefilter_score(
     non-match by the candidate's own definition, so it is scored 0 without calling the LLM.
     Previously the LLM scored every offer first and caps were applied afterwards, which spent
     nearly all scoring time on offers (other stacks, PM/QA roles, ...) that could never rank.
+
+    The hard-skill check needs something to look in besides the title: an offer with no
+    description (and no listing skills, see `with_listing_skills`) skips it, since "Backend
+    Engineer" alone cannot prove the stack is not C#. Title exclusions always apply.
     """
     excluded = _title_exclusion_hit(profile, offer)
     if excluded is not None:
@@ -260,7 +321,8 @@ def _prefilter_score(
                 f"Offer title matches excluded role '{excluded}'; scored 0 without LLM evaluation."
             ),
         )
-    if _missing_hard_skills(profile, offer):
+    has_description = bool(offer.description and offer.description.strip())
+    if has_description and _missing_hard_skills(profile, offer):
         return _zero_score(
             offer_id=offer_id,
             profile_id=profile_id,
@@ -391,7 +453,9 @@ async def score_offers_with_langchain(
         score: MatchScore | None = None
         error: MatcherError | None = None
         if connector in scope:
-            offer = Offer.model_validate(offer_row, from_attributes=True)
+            offer = with_listing_skills(
+                Offer.model_validate(offer_row, from_attributes=True), offer_row.raw_payload
+            )
             async with semaphore:
                 try:
                     score = await _score_offer(

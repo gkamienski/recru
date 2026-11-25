@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     # JSON list of companies whose ATS career boards the `company_careers` connector reads
     # (see app/connectors/company_careers.py). Empty = connector fetches nothing.
     company_careers_path: str = ""
+    # Job-board offers first posted more than this many days ago count as expired: hidden
+    # from the offer list by default and never scored. <= 0 disables the age rule; the default
+    # is off so tests with fixed historical dates are unaffected, and docker-compose.yml turns
+    # it on (30) for the real stack.
+    offer_max_age_days: int = 0
 
 
 @lru_cache

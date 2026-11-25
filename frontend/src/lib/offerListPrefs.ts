@@ -43,7 +43,8 @@ function isValidFilters(value: unknown): value is OfferListFilters {
     isOptionalNumber(candidate.minSalary) &&
     isOptionalNumber(candidate.minScore) &&
     isOptionalBoolean(candidate.showApplied) &&
-    isOptionalBoolean(candidate.showHidden)
+    isOptionalBoolean(candidate.showHidden) &&
+    isOptionalBoolean(candidate.showExpired)
   );
 }
 

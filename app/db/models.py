@@ -48,6 +48,13 @@ class Offer(Base):
         String(3), nullable=True, server_default="PLN"
     )
     contract_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # Comparable monthly PLN estimates (app/ingestion/salary_pl.py): take-home pay, and UoP
+    # gross / B2B invoice amount without VAT. Null when not estimable (non-PLN, unknown
+    # contract type, no amount).
+    salary_net_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    salary_net_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    salary_gross_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    salary_gross_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     industry_tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, server_default="[]")
@@ -55,6 +62,8 @@ class Offer(Base):
     hide: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     link_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set when a snapshot source no longer lists the offer (see app/ingestion/expiry.py).
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     raw_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

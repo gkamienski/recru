@@ -55,6 +55,15 @@ class OfferSummary(BaseModel):
     salary_max: int | None
     salary_currency: str | None
     contract_type: str | None
+    salary_net_min: int | None = Field(
+        default=None, description="Estimated monthly take-home pay (PLN), see salary_pl.py"
+    )
+    salary_net_max: int | None = None
+    salary_gross_min: int | None = Field(
+        default=None,
+        description="Monthly UoP gross, or B2B invoice amount without VAT (PLN)",
+    )
+    salary_gross_max: int | None = None
     posted_at: datetime | None
     industry_tags: list[str]
     created_at: datetime
@@ -62,6 +71,14 @@ class OfferSummary(BaseModel):
     hide: bool
     notes: str | None
     link_opened_at: datetime | None
+    closed_at: datetime | None = None
+    expired: bool = Field(
+        default=False,
+        description=(
+            "No longer open: removed from its company's careers board (closed_at set), or a "
+            "job-board offer older than the configured max age"
+        ),
+    )
     score_percent: int | None = Field(
         default=None,
         ge=0,

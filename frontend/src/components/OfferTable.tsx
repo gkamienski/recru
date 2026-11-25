@@ -30,6 +30,21 @@ function formatSalary(offer: OfferSummary): string {
   return `up to ${format(max as number)} ${currency}`;
 }
 
+function formatPlnRange(min: number | null | undefined, max: number | null | undefined): string {
+  if (min == null && max == null) return '-';
+  const format = (value: number) => value.toLocaleString('en-US');
+  if (min != null && max != null) {
+    return min === max ? format(min) : `${format(min)}-${format(max)}`;
+  }
+  if (min != null) return `${format(min)}+`;
+  return `up to ${format(max as number)}`;
+}
+
+function isB2B(offer: OfferSummary): boolean {
+  const contract = (offer.contract_type ?? '').toLowerCase();
+  return contract.includes('b2b') || contract.includes('kontrakt');
+}
+
 function formatPostedDate(postedAt: string | null): string {
   if (!postedAt) return '-';
   return new Date(postedAt).toLocaleDateString();
@@ -131,6 +146,18 @@ export function OfferTable({
               <th className="px-4 py-3 font-medium">Company</th>
               <th className="px-4 py-3 font-medium">Source</th>
               <th className="px-4 py-3 font-medium">Salary</th>
+              <th
+                className="px-4 py-3 font-medium"
+                title="Monthly PLN: UoP gross, or B2B invoice amount without VAT"
+              >
+                Gross
+              </th>
+              <th
+                className="px-4 py-3 font-medium"
+                title="Estimated monthly take-home pay (PLN): UoP after ZUS, health and PIT; B2B on 12% lump-sum tax with full ZUS"
+              >
+                Net
+              </th>
               <th className="px-4 py-3 font-medium">Remote</th>
               <th className="px-4 py-3 font-medium">Seniority</th>
               <th className="px-4 py-3 font-medium">
@@ -170,10 +197,31 @@ export function OfferTable({
                   ) : (
                     offer.title
                   )}
+                  {offer.expired && (
+                    <span
+                      className="ml-2 rounded border border-[var(--color-border)] px-1.5 py-0.5 text-xs text-[var(--color-text-muted)]"
+                      title={
+                        offer.closed_at
+                          ? 'Removed from the company careers board'
+                          : 'Older than the configured max offer age'
+                      }
+                    >
+                      Expired
+                    </span>
+                  )}
                 </td>
                 <td className="px-4 py-3">{offer.company}</td>
                 <td className="px-4 py-3">{offer.source}</td>
                 <td className="px-4 py-3">{formatSalary(offer)}</td>
+                <td
+                  className="px-4 py-3"
+                  title={isB2B(offer) ? 'B2B invoice amount without VAT' : 'UoP gross'}
+                >
+                  {formatPlnRange(offer.salary_gross_min, offer.salary_gross_max)}
+                </td>
+                <td className="px-4 py-3">
+                  {formatPlnRange(offer.salary_net_min, offer.salary_net_max)}
+                </td>
                 <td className="px-4 py-3">{offer.remote ? 'Remote' : 'On-site'}</td>
                 <td className="px-4 py-3">{offer.seniority ?? '-'}</td>
                 <td className="px-4 py-3">{formatPostedDate(offer.posted_at)}</td>

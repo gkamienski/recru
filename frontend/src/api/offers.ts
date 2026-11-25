@@ -14,6 +14,7 @@ export interface OfferListFilters {
   minScore?: number;
   showApplied?: boolean;
   showHidden?: boolean;
+  showExpired?: boolean;
 }
 
 export interface OfferListPage {
@@ -40,13 +41,15 @@ export async function fetchOffers(
         source: filters.source,
         remote: filters.remote,
         seniority: filters.seniority,
-        min_salary: filters.minSalary,
+        // The filter compares estimated take-home pay, so UoP and B2B offers are comparable.
+        min_net_salary: filters.minSalary,
         min_score: filters.minScore,
         // Mirrors show_hidden's "excluded unless opted in" semantics:
         // unchecked -> only not-applied offers; checked -> unfiltered, not
         // "only applied", so applied never maps to `true` here.
         applied: filters.showApplied ? undefined : false,
         show_hidden: filters.showHidden,
+        show_expired: filters.showExpired,
         order_by: sort.orderBy,
         order: sort.order,
         limit: page.limit,

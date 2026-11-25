@@ -8,10 +8,13 @@ from app.llm.matcher import (
     _deal_breaker_hit,
     _MatcherOutput,
     _missing_hard_skills,
+    _build_messages,
     _title_exclusion_hit,
     _weighted_total,
     is_langchain_source,
+    payload_skill_text,
     score_offer_with_langchain,
+    with_listing_skills,
 )
 from app.schemas.offer import Offer
 from app.schemas.profile import Profile, Skill
@@ -541,3 +544,94 @@ def test_title_exclusion_matches_whole_words_only(title: str, expected: str | No
     profile = _profile(title_exclusions=["QA", "Tester"])
 
     assert _title_exclusion_hit(profile, _offer(title=title)) == expected
+
+
+@pytest.mark.asyncio
+async def test_offer_without_description_skips_hard_skill_filter_and_reaches_llm() -> None:
+    output = _MatcherOutput(**_STRONG_OUTPUT_KWARGS)
+    profile = _profile(skills=[_hard_skill("C#")])
+    offer = _offer(title="Backend Engineer", description=None)
+
+    score = await score_offer_with_langchain(
+        offer_id=1,
+        profile_id=2,
+        profile=profile,
+        offer=offer,
+        chain_factory=lambda: _FakeChain(output),
+    )
+
+    assert score.score_percent > 0
+    assert "without llm" not in score.rationale.lower()
+
+
+@pytest.mark.asyncio
+async def test_offer_without_description_still_honours_title_exclusions() -> None:
+    profile = _profile(title_exclusions=["Project Manager"], skills=[_hard_skill("C#")])
+    offer = _offer(title="Project Manager", description=None)
+
+    score = await score_offer_with_langchain(
+        offer_id=1,
+        profile_id=2,
+        profile=profile,
+        offer=offer,
+        chain_factory=lambda: _FailingChain(RuntimeError("LLM must not be called")),
+    )
+
+    assert score.score_percent == 0
+
+
+def test_build_messages_flags_missing_description() -> None:
+    profile = _profile()
+
+    without = _build_messages(profile, _offer(description=None))[1].content
+    with_description = _build_messages(profile, _offer(description="Real text"))[1].content
+
+    assert "no job description" in str(without)
+    assert "no job description" not in str(with_description)
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"requiredSkills": [{"name": "C#", "level": 4}, {"name": ".NET"}]}, "C#, .NET"),
+        ({"requiredSkills": ["C#", "Azure"], "niceToHaveSkills": ["Docker"]}, "C#, Azure, Docker"),
+        (
+            {"technology": "c#", "tiles": {"values": [{"value": "C#", "type": "requirement"}]}},
+            "c#, C#, requirement",
+        ),
+        ({"title": "Backend Engineer", "url": "https://x"}, None),
+        ({"skills": ["https://example.com/logo.png"]}, None),
+    ],
+)
+def test_payload_skill_text(payload: dict[str, object], expected: str | None) -> None:
+    assert payload_skill_text(payload) == expected
+
+
+def test_with_listing_skills_fills_only_missing_descriptions() -> None:
+    payload = {"requiredSkills": ["C#", ".NET"]}
+
+    filled = with_listing_skills(_offer(description=None), payload)
+    untouched = with_listing_skills(_offer(description="Real text"), payload)
+    no_skills = with_listing_skills(_offer(description=None), {"title": "x"})
+
+    assert filled.description == "Skills listed by the source: C#, .NET"
+    assert untouched.description == "Real text"
+    assert no_skills.description is None
+
+
+@pytest.mark.asyncio
+async def test_listing_skills_let_hard_skill_filter_reject_other_stacks() -> None:
+    profile = _profile(skills=[_hard_skill("C#")])
+    offer = with_listing_skills(
+        _offer(title="Backend Engineer", description=None), {"requiredSkills": ["Java"]}
+    )
+
+    score = await score_offer_with_langchain(
+        offer_id=1,
+        profile_id=2,
+        profile=profile,
+        offer=offer,
+        chain_factory=lambda: _FailingChain(RuntimeError("LLM must not be called")),
+    )
+
+    assert score.score_percent == 0

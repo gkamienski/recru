@@ -37,7 +37,16 @@ export function useOffers(
   const [error, setError] = useState<string | null>(null);
   const isFirstRun = useRef(true);
 
-  const { source, remote, seniority, minSalary, minScore, showApplied, showHidden } = filters;
+  const {
+    source,
+    remote,
+    seniority,
+    minSalary,
+    minScore,
+    showApplied,
+    showHidden,
+    showExpired,
+  } = filters;
   const { orderBy, order } = sort;
   const { limit, offset } = page;
 
@@ -52,7 +61,16 @@ export function useOffers(
       setLoading(true);
       try {
         const result = await fetchOffers(
-          { source, remote, seniority, minSalary, minScore, showApplied, showHidden },
+          {
+            source,
+            remote,
+            seniority,
+            minSalary,
+            minScore,
+            showApplied,
+            showHidden,
+            showExpired,
+          },
           { orderBy, order },
           { limit, offset },
         );
@@ -93,6 +111,7 @@ export function useOffers(
     minScore,
     showApplied,
     showHidden,
+    showExpired,
     orderBy,
     order,
     limit,
@@ -102,7 +121,7 @@ export function useOffers(
   const refetch = useCallback(() => {
     setLoading(true);
     fetchOffers(
-      { source, remote, seniority, minSalary, minScore, showApplied, showHidden },
+      { source, remote, seniority, minSalary, minScore, showApplied, showHidden, showExpired },
       { orderBy, order },
       { limit, offset },
     )
@@ -125,6 +144,7 @@ export function useOffers(
     minScore,
     showApplied,
     showHidden,
+    showExpired,
     orderBy,
     order,
     limit,

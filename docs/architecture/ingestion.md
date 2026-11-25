@@ -1285,3 +1285,49 @@ key, no UI control, no registry flag.
   unsupported ones) with that same default — no migration, no backfill, matching Fetch Range's
   own precedent.
 
+### Offer expiry
+
+- **Problem**: offers were kept, listed and scored forever, even long after they disappeared
+  from their source.
+- **Two rules** (`app/ingestion/expiry.py`), because sources differ in what a fetch proves:
+  - **Snapshot sources** (`SNAPSHOT_CONNECTORS`, today only `company_careers`): every
+    successful company fetch is that company's complete list of open jobs. After a successful
+    run the connector closes offers a fetched company no longer lists (`Offer.closed_at`,
+    migration `b7e3c9d1f2a4`) and reopens any that came back. Companies that failed in that run
+    are skipped, so a flaky board never closes its offers. Age does not apply to these offers.
+  - **Job boards** (everything else): connectors stop early at known offers and only look at a
+    recent window, so absence proves nothing. An offer whose `posted_at` (else first-seen
+    `created_at`) is older than `Settings.offer_max_age_days` counts as expired. The code
+    default `0` disables this rule so tests with fixed historical dates are unaffected;
+    `docker-compose.yml` sets `OFFER_MAX_AGE_DAYS=30` for the real stack.
+- **Effects**: `select_scoring_candidates` excludes expired offers (no LLM time spent on them,
+  and the unscored backlog count drops accordingly). `GET /offers` hides them unless
+  `show_expired=true`; applied offers are always listed. Every `OfferSummary` carries
+  `closed_at` and a computed `expired` flag (`offer_is_expired`, the Python twin of
+  `expired_clause`); the offer list shows an "Expired" tag and a "Show expired offers" toggle
+  next to "Show hidden offers". Nothing is deleted -- the existing offer cleanup remains the
+  way to prune old rows.
+
+### Net and gross salary estimates (PLN)
+
+- **Problem**: quoted salaries mix UoP monthly gross with B2B invoice amounts without VAT, so
+  "min salary 15 000" compared incomparable numbers (no conversion was ever performed).
+- **`app/ingestion/salary_pl.py`** (pure functions, 2026 parameters -- update yearly):
+  `estimate()` turns a PLN offer's range into `salary_net_*` (estimated monthly take-home) and
+  `salary_gross_*` (UoP gross, or B2B invoice amount without VAT). UoP: employee ZUS 13.71%
+  with the 282 600 PLN pension/disability cap, 9% health, 250 PLN/month deductible costs, PIT
+  12%/32% with the 120 000 PLN threshold and 3 600 PLN reducing amount, averaged over a year.
+  B2B: 12% lump-sum tax (ryczałt), full ZUS 1 926.76 PLN/month, health by annual-revenue tier,
+  social contributions and half the health contribution deducted from taxed revenue.
+- **Gross or net as quoted**: read from the raw payload block of the offer's contract type
+  (JustJoin.it `gross`, Pracuj.pl `salaryKind.code`); otherwise UoP amounts are taken as gross
+  and B2B amounts as invoice net. A quoted UoP net is converted to gross by bisection; a B2B
+  amount flagged gross has 23% VAT stripped first. Amounts under 1 000 PLN are treated as
+  hourly rates (x168).
+- **Not estimated** (columns stay null): non-PLN offers, unknown contract types (mandate
+  contracts, "full time"), offers without an amount.
+- **Storage**: four nullable integer columns (migration `c4d8e2f6a9b1`), computed in
+  `persist_offer`, and filled for older rows by `backfill_salary_estimates` on API start.
+- **API/UI**: `OfferSummary` exposes the four fields; `GET /offers?min_net_salary=` filters on
+  the net range (the old gross `min_salary` parameter is kept). The offer list shows Gross and
+  Net columns and its salary filter now sends `min_net_salary`.

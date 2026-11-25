@@ -12,6 +12,8 @@ services:
       # zeroes every source. Pracuj.pl is proxy-only and keeps needing the pool.
       - PROXY_POOL_ENABLED=false
       - COMPANY_CAREERS_PATH=/app/sources/companies.json
+      # Job-board offers older than this count as expired (hidden + not scored).
+      - OFFER_MAX_AGE_DAYS=30
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:

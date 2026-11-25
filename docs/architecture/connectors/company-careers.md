@@ -38,7 +38,9 @@ next fetch without a restart.
 | Personio   | `{slug}.jobs.personio.de/xml?language=en` | XML, office city only |
 
 SmartRecruiters and Workable were left out: their endpoints could not be verified at
-implementation time.
+implementation time. Greenhouse's EU instance (`job-boards.eu.greenhouse.io`) is assumed to
+serve the same API at `boards-api.eu.greenhouse.io` (`region: eu`); that host could not be
+checked live either.
 
 ## Pagination and failure handling
 
@@ -61,3 +63,22 @@ Location data with no place information ("Remote") falls back to the company's `
 Hourly schedule and `fetch_range: {"mode": "all"}`: boards list only currently open jobs, so
 the shared "last 7 days" default would drop most of them. Descriptions are converted to plain
 text to keep matcher prompts short. Salary, seniority and contract type are not mapped.
+
+## Discovering companies
+
+`make discover-companies` (`app/connectors/discover_companies.py`, run inside the `api`
+container) builds the list in bulk instead of by hand:
+
+1. Downloads the LastRound AI "ATS Company Directory" (CC BY 4.0, ~10k Greenhouse/Lever/Ashby
+   boards; `--csv-path` for a local copy).
+2. Fetches every board concurrently (`--concurrency`, default 8; Greenhouse without
+   descriptions) and counts jobs in the target region whose title, department or team mentions
+   a search term (default: the profile's starred skills, else `C#`/`.NET`). Lever and
+   Greenhouse boards that fail on the global host are retried on the EU host.
+3. Appends the best companies (most matching jobs first, `--max` default 500, `--min-jobs`
+   default 1) to the list, keeping existing entries and writing `companies.json.bak`.
+
+`--dry-run` prints the result without writing; `--limit-boards N` checks only the first N.
+Title-only matching misses jobs that mention C# only in the description; it is meant as a
+high-precision first pass. Added entries carry no `country`, so their "Remote"-only jobs are
+dropped by the region filter.

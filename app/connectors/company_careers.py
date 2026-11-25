@@ -20,6 +20,10 @@ whose location data says nothing usable ("Remote") falls back to the company's o
 A failure for one company (unknown slug, 404, 403/429 block, malformed payload) is logged and
 skipped -- it must never abort the run, which would otherwise happen whenever the *first*
 company in the list fails (`run_paginated_ingestion` treats a failed first page as fatal).
+
+Each successful company fetch is a complete snapshot of that company's open jobs, so after a
+run, offers that a fetched company no longer lists are marked closed (`Offer.closed_at`, see
+`app/ingestion/expiry.py`); companies that failed in that run are left untouched.
 """
 
 import html
@@ -32,11 +36,15 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.connectors.base import JobBoardConnector
 from app.connectors.europe import code_is_target, location_in_target
 from app.connectors.http import BlockedFetchError, fetch_json, fetch_xml
+from app.db.models import Source
+from app.ingestion.expiry import SnapshotTracking, sync_closed_offers
+from app.ingestion.types import IngestionResult
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +65,7 @@ class CompanyEntry(BaseModel):
     # ISO 3166-1 alpha-2 of the company's home country, used only when a job's own location
     # data is empty or uninformative ("Remote").
     country: str | None = None
-    # Lever hosts EU-region customers on a separate API host.
+    # Lever and Greenhouse host EU-region customers on separate API hosts.
     region: Literal["global", "eu"] = "global"
 
 
@@ -318,7 +326,9 @@ def _personio_jobs(company: CompanyEntry, root: ET.Element) -> list[_Job]:
     return result
 
 
-def _fetch_company(company: CompanyEntry) -> list[_Job] | None:
+def _fetch_company(company: CompanyEntry, *, with_content: bool = True) -> list[_Job] | None:
+    """Fetch and adapt one company's board. `with_content=False` skips Greenhouse's job
+    descriptions (an order of magnitude smaller payload) for bulk discovery runs."""
     if company.ats == "personio":
         root = fetch_xml(
             f"https://{company.slug}.jobs.personio.de/xml",
@@ -329,8 +339,13 @@ def _fetch_company(company: CompanyEntry) -> list[_Job] | None:
         return None if root is None else _personio_jobs(company, root)
 
     if company.ats == "greenhouse":
-        url = f"https://boards-api.greenhouse.io/v1/boards/{company.slug}/jobs"
-        params: dict[str, Any] = {"content": "true"}
+        # EU-region boards (job-boards.eu.greenhouse.io) are assumed to mirror the global
+        # API under the `eu.` subdomain; not verified live at implementation time.
+        host = (
+            "boards-api.eu.greenhouse.io" if company.region == "eu" else "boards-api.greenhouse.io"
+        )
+        url = f"https://{host}/v1/boards/{company.slug}/jobs"
+        params: dict[str, Any] = {"content": "true"} if with_content else {}
     elif company.ats == "lever":
         host = "api.eu.lever.co" if company.region == "eu" else "api.lever.co"
         url = f"https://{host}/v0/postings/{company.slug}"
@@ -372,6 +387,26 @@ class CompanyCareersConnector(JobBoardConnector):
 
     def __init__(self, companies_path: str | None = None) -> None:
         self._companies_path = companies_path
+        # Set for the duration of one `run`; `fetch_page` (on worker threads) records into it.
+        self._tracking: SnapshotTracking | None = None
+
+    async def run(
+        self, session: AsyncSession, source: Source, force_refresh: bool = False
+    ) -> IngestionResult:
+        if self._tracking is not None:
+            # Another run is in flight and owns closing; just ingest.
+            return await super().run(session, source, force_refresh)
+        tracking = SnapshotTracking()
+        self._tracking = tracking
+        try:
+            result = await super().run(session, source, force_refresh)
+        finally:
+            self._tracking = None
+        if result.ok:
+            closed, reopened = await sync_closed_offers(session, source.id, tracking)
+            if closed or reopened:
+                logger.info("%s: %d offer(s) closed, %d reopened", NAME, closed, reopened)
+        return result
 
     def companies(self) -> list[CompanyEntry]:
         path = self._companies_path
@@ -423,6 +458,13 @@ class CompanyCareersConnector(JobBoardConnector):
         if jobs is None:
             # Skip this company instead of failing the page (see module docstring).
             return [], next_cursor
+
+        tracking = self._tracking
+        if tracking is not None:
+            tracking.fetched_prefixes.add(f"{company.ats}:{company.slug}:")
+            tracking.seen_external_ids.update(
+                str(normalized["external_id"]) for normalized, _raw, _target in jobs
+            )
 
         kept = [
             {"normalized": normalized, "raw": raw, "ats": company.ats, "slug": company.slug}

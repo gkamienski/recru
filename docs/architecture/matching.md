@@ -133,6 +133,14 @@
     matching; a hit returns a 0 score without the LLM, before the hard-skill check
     (`_prefilter_score`). Title-only on purpose: unlike `deal_breakers`, a .NET role whose
     description mentions working with a Project Manager must not be excluded.
+  - **Offers without a description.** JustJoin.it and NoFluffJobs listings (and e-mail based
+    sources) carry no description, so the hard-skill check would only see the title and zero
+    every "Backend Engineer" -- including C# ones. `score_offers_with_langchain` first runs
+    `with_listing_skills`: skill-like strings found anywhere in the raw payload (keys matching
+    `skill|technolog|stack|tiles|tags|requirement`) become a stand-in description, so both the
+    pre-filter and the LLM see the stack. If the payload has no such data either, the
+    hard-skill check is skipped (title exclusions still apply) and the prompt tells the LLM the
+    description is unavailable.
   - **Symbol-edged terms**: `_term_pattern` (shared by deal-breakers and hard skills) guards an
     edge against adjacent word characters only when that edge's own character is a word
     character. A plain `\b` needs a word/non-word transition, which never exists next to a

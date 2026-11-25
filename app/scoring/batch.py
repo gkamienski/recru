@@ -13,6 +13,7 @@ from app.db.models import MatchScore as MatchScoreModel
 from app.db.models import Offer as OfferModel
 from app.db.models import ScoringFailure, Source
 from app.db.profile_repo import get_active_profile
+from app.ingestion.expiry import expired_clause
 from app.ingestion.runner import resolve_fetch_range
 from app.llm import matcher
 from app.llm.matcher import MatcherChain, score_offers_with_langchain
@@ -98,6 +99,8 @@ def _candidate_scan_stmt(
         .where(Source.connector.in_(connectors))
         .where(OfferModel.id.not_in(already_scored))
         .where(OfferModel.id.not_in(_open_scoring_failures(profile_id)))
+        # Expired offers can't be applied to any more; scoring them only burns LLM time.
+        .where(~expired_clause())
         .order_by(
             OfferModel.posted_at.desc().nulls_last(),
             OfferModel.created_at.desc(),

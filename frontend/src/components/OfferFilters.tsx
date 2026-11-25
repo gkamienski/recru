@@ -45,6 +45,10 @@ export function OfferFilters({ filters, onChange }: OfferFiltersProps) {
     onChange({ ...filters, showHidden: event.target.checked });
   };
 
+  const handleShowExpiredChange = (event: ChangeEvent<HTMLInputElement>) => {
+    onChange({ ...filters, showExpired: event.target.checked });
+  };
+
   return (
     <div className="flex flex-wrap items-end gap-4">
       <label className="flex flex-col gap-1 text-sm text-[var(--color-text-muted)]">
@@ -85,12 +89,13 @@ export function OfferFilters({ filters, onChange }: OfferFiltersProps) {
       </label>
 
       <label className="flex flex-col gap-1 text-sm text-[var(--color-text-muted)]">
-        Min salary (PLN)
+        Min net salary (PLN)
         <input
           className="input"
           type="number"
           min={0}
-          placeholder="e.g. 15000"
+          placeholder="take-home, e.g. 12000"
+          title="Estimated monthly take-home pay: UoP after ZUS, health and PIT; B2B on 12% lump-sum tax with full ZUS"
           value={filters.minSalary ?? ''}
           onChange={handleMinSalaryChange}
         />
@@ -119,6 +124,15 @@ export function OfferFilters({ filters, onChange }: OfferFiltersProps) {
             onChange={handleShowHiddenChange}
           />
           Show hidden offers
+        </label>
+        <label className="input flex items-center gap-2 text-[var(--color-text)]">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-[var(--color-accent)]"
+            checked={filters.showExpired ?? false}
+            onChange={handleShowExpiredChange}
+          />
+          Show expired offers
         </label>
       </div>
     </div>
