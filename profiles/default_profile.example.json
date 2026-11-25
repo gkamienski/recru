@@ -1,0 +1,59 @@
+{
+  "headline": "Backend Developer",
+  "summary": "One-paragraph professional summary.",
+  "email": "you@example.com",
+  "phone": "+48 000 000 000",
+  "location": null,
+  "links": [],
+  "industry_tags": [],
+  "skills": [
+    {
+      "name": "Python",
+      "category": "Backend",
+      "hard": true
+    },
+    {
+      "name": "PostgreSQL",
+      "category": "Data",
+      "hard": false
+    }
+  ],
+  "past_roles": [
+    {
+      "title": "Backend Developer",
+      "company": "Example Sp. z o.o.",
+      "start_date": "2022-01",
+      "end_date": null,
+      "description": "What you built and owned."
+    }
+  ],
+  "education": [
+    {
+      "institution": "Example University",
+      "degree": "BSc",
+      "field_of_study": "Computer Science",
+      "start_date": "2018",
+      "end_date": "2022"
+    }
+  ],
+  "certifications": [],
+  "languages": [
+    {
+      "name": "Polish (native)"
+    },
+    {
+      "name": "English (B2)"
+    }
+  ],
+  "projects": [],
+  "contract_type_preference": null,
+  "salary_min": null,
+  "salary_target": null,
+  "location_preference": null,
+  "remote_preference": null,
+  "deal_breakers": [],
+  "title_exclusions": [
+    "Project Manager",
+    "QA"
+  ]
+}

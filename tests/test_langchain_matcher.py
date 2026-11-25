@@ -2,15 +2,13 @@ import httpx
 import pytest
 from app.connectors.solid_jobs import SolidJobsConnector
 from app.llm.matcher import (
-    _DEAL_BREAKER_SCORE_CAP,
-    _HARD_SKILL_MISS_CAP,
     DIMENSION_WEIGHTS,
     MatcherError,
     _cap_score_for_deal_breaker,
-    _cap_score_for_missing_hard_skill,
     _deal_breaker_hit,
     _MatcherOutput,
     _missing_hard_skills,
+    _title_exclusion_hit,
     _weighted_total,
     is_langchain_source,
     score_offer_with_langchain,
@@ -380,8 +378,7 @@ async def test_score_offer_with_langchain_no_cap_when_hard_skill_present_in_offe
 
 
 @pytest.mark.asyncio
-async def test_score_offer_with_langchain_caps_score_when_hard_skill_missing() -> None:
-    output = _MatcherOutput(**_STRONG_OUTPUT_KWARGS)
+async def test_score_offer_with_langchain_scores_zero_without_llm_when_hard_skill_missing() -> None:
     profile = _profile(skills=[_hard_skill("Python")])
     offer = _offer(
         title="Senior Java Engineer",
@@ -389,43 +386,49 @@ async def test_score_offer_with_langchain_caps_score_when_hard_skill_missing() -
         company="Java Shop",
     )
 
+    # A failing chain proves the LLM is never called: invoking it would raise MatcherError.
     score = await score_offer_with_langchain(
         offer_id=1,
         profile_id=2,
         profile=profile,
         offer=offer,
-        chain_factory=lambda: _FakeChain(output),
+        chain_factory=lambda: _FailingChain(RuntimeError("LLM must not be called")),
     )
 
-    assert score.score_percent == _HARD_SKILL_MISS_CAP
+    assert score.score_percent == 0
+    assert score.dimensions == {dim: 0.0 for dim in DIMENSION_WEIGHTS}
     assert "python" in score.rationale.lower()
-    assert str(_HARD_SKILL_MISS_CAP) in score.rationale
+    assert "without llm" in score.rationale.lower()
 
 
-@pytest.mark.asyncio
-async def test_score_offer_with_langchain_hard_skill_cap_leaves_already_low_score_unchanged() -> (
-    None
-):
-    output = _MatcherOutput(**_MODERATELY_LOW_OUTPUT_KWARGS)
-    profile = _profile(skills=[_hard_skill("Python")])
-    offer = _offer(
-        title="Senior Java Engineer",
-        description="A great Java role.",
-        company="Java Shop",
-    )
+@pytest.mark.parametrize(
+    ("skill", "text"),
+    [
+        ("C#", "Senior C# Developer"),
+        ("C#", "Stack: C#/.NET, SQL Server"),
+        (".NET", "We use .NET 8 and Azure"),
+        (".NET", "ASP.NET Core backend"),
+        ("C++", "Embedded C++ engineer"),
+        ("Node.js", "Backend in Node.js"),
+    ],
+)
+def test_missing_hard_skills_matches_terms_with_symbol_edges(skill: str, text: str) -> None:
+    profile = _profile(skills=[_hard_skill(skill)])
 
-    uncapped = round(_weighted_total(_MatcherOutput(**_MODERATELY_LOW_OUTPUT_KWARGS)) * 100)
-    assert uncapped < _HARD_SKILL_MISS_CAP
+    assert _missing_hard_skills(profile, _offer(title=text, description=None)) is False
 
-    score = await score_offer_with_langchain(
-        offer_id=1,
-        profile_id=2,
-        profile=profile,
-        offer=offer,
-        chain_factory=lambda: _FakeChain(output),
-    )
 
-    assert score.score_percent == uncapped
+def test_missing_hard_skills_symbol_edged_term_still_absent_when_not_mentioned() -> None:
+    profile = _profile(skills=[_hard_skill("C#"), _hard_skill(".NET")])
+    offer = _offer(title="Project Manager", description="Lead delivery of a Java platform.")
+
+    assert _missing_hard_skills(profile, offer) is True
+
+
+def test_deal_breaker_matches_term_with_symbol_edge() -> None:
+    profile = _profile(deal_breakers=["C++"])
+
+    assert _deal_breaker_hit(profile, _offer(description="Legacy C++ codebase.")) == "C++"
 
 
 def test_missing_hard_skills_true_when_none_of_multiple_skills_present() -> None:
@@ -482,8 +485,7 @@ def test_missing_hard_skills_skips_skill_name_that_tokenizes_to_nothing() -> Non
 
 
 @pytest.mark.asyncio
-async def test_score_offer_with_langchain_deal_breaker_and_hard_skill_miss_both_apply() -> None:
-    output = _MatcherOutput(**_STRONG_OUTPUT_KWARGS)
+async def test_score_offer_with_langchain_hard_skill_miss_short_circuits_deal_breaker() -> None:
     profile = _profile(deal_breakers=["on-site only"], skills=[_hard_skill("Python")])
     offer = _offer(description="This is an On-Site Only Java role, no exceptions.")
 
@@ -492,19 +494,50 @@ async def test_score_offer_with_langchain_deal_breaker_and_hard_skill_miss_both_
         profile_id=2,
         profile=profile,
         offer=offer,
-        chain_factory=lambda: _FakeChain(output),
+        chain_factory=lambda: _FailingChain(RuntimeError("LLM must not be called")),
     )
 
-    assert score.score_percent == min(_DEAL_BREAKER_SCORE_CAP, _HARD_SKILL_MISS_CAP)
-    assert "on-site only" in score.rationale.lower()
+    assert score.score_percent == 0
     assert "python" in score.rationale.lower()
 
 
+@pytest.mark.asyncio
+async def test_score_offer_with_langchain_scores_zero_without_llm_for_excluded_title() -> None:
+    profile = _profile(title_exclusions=["Project Manager"], skills=[_hard_skill("C#")])
+    offer = _offer(title="Project Manager (C# team)", description="Lead a C# team.")
+
+    score = await score_offer_with_langchain(
+        offer_id=1,
+        profile_id=2,
+        profile=profile,
+        offer=offer,
+        chain_factory=lambda: _FailingChain(RuntimeError("LLM must not be called")),
+    )
+
+    assert score.score_percent == 0
+    assert "project manager" in score.rationale.lower()
+
+
+def test_title_exclusion_ignores_description() -> None:
+    profile = _profile(title_exclusions=["Project Manager"])
+    offer = _offer(
+        title="Senior .NET Developer", description="You'll work with our Project Manager."
+    )
+
+    assert _title_exclusion_hit(profile, offer) is None
+
+
 @pytest.mark.parametrize(
-    ("score_percent", "expected"),
-    [(10, 10), (24, 24), (25, 25), (60, 25), (92, 25)],
+    ("title", "expected"),
+    [
+        ("QA Engineer", "QA"),
+        ("Senior QA Automation Engineer (C#)", "QA"),
+        ("Manual Tester", "Tester"),
+        ("Senior .NET Developer", None),
+        ("QAnon researcher", None),
+    ],
 )
-def test_cap_score_for_missing_hard_skill_only_lowers_never_raises(
-    score_percent: int, expected: int
-) -> None:
-    assert _cap_score_for_missing_hard_skill(score_percent) == expected
+def test_title_exclusion_matches_whole_words_only(title: str, expected: str | None) -> None:
+    profile = _profile(title_exclusions=["QA", "Tester"])
+
+    assert _title_exclusion_hit(profile, _offer(title=title)) == expected

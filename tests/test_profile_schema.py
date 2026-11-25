@@ -94,6 +94,7 @@ def test_profile_accepts_minimal_payload_and_applies_defaults() -> None:
     assert profile.location is None
     assert profile.links == []
     assert profile.deal_breakers == []
+    assert profile.title_exclusions == []
     assert profile.contract_type_preference is None
     assert profile.salary_min is None
     assert profile.salary_target is None

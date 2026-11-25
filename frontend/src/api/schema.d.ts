@@ -858,6 +858,8 @@ export interface components {
       remote_preference?: boolean | null;
       /** Deal Breakers */
       deal_breakers?: string[];
+      /** Title Exclusions */
+      title_exclusions?: string[];
     };
     /** ProfileResponse */
     ProfileResponse: {

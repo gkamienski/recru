@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import quote
 
-from playwright.async_api import Browser, Page, async_playwright
+from playwright.async_api import Browser, Page, Playwright, async_playwright
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -329,6 +329,17 @@ def _pick_monthly_salary(
     return preferred_salary, (str(name) if name else None), raw_gross
 
 
+async def _launch_browser(playwright: Playwright) -> Browser:
+    if not _proxy_pool.enabled:
+        # Direct mode: no per-context proxy override, so no placeholder either -- a context
+        # without its own proxy would otherwise inherit the unusable placeholder server.
+        return await playwright.chromium.launch(headless=True)
+    # A per-context `proxy` override (see `_fetch_html_with_proxy_rotation`) is silently
+    # ignored on Chromium/Windows unless the browser itself is launched with a proxy set --
+    # "http://per-context" is Playwright's own documented placeholder for this case.
+    return await playwright.chromium.launch(headless=True, proxy={"server": "http://per-context"})
+
+
 async def _fetch_html_with_proxy_rotation(browser: Browser, url: str) -> str | None:
     """Cloudflare's Managed Challenge on this zone lets exactly one clean navigation through
     per browser context, then blocks (403, challenge page) every later request in that same
@@ -339,17 +350,25 @@ async def _fetch_html_with_proxy_rotation(browser: Browser, url: str) -> str | N
     """
     last_blocked_status: int | None = None
     for attempt in range(1, _MAX_PROXY_ATTEMPTS + 1):
-        proxy = _proxy_pool.get_proxy(logger)
-        if proxy is None:
-            continue
+        proxy: str | None = None  # None = direct connection (proxy pool disabled)
+        if _proxy_pool.enabled:
+            proxy = _proxy_pool.get_proxy(logger)
+            if proxy is None:
+                continue
 
         fingerprint = _fingerprints.get_headers()
-        context = await browser.new_context(
-            proxy={"server": proxy},
-            user_agent=fingerprint.pop("User-Agent"),
-            locale="pl-PL",
-            extra_http_headers=fingerprint,
-        )
+        user_agent = fingerprint.pop("User-Agent")
+        if proxy is not None:
+            context = await browser.new_context(
+                proxy={"server": proxy},
+                user_agent=user_agent,
+                locale="pl-PL",
+                extra_http_headers=fingerprint,
+            )
+        else:
+            context = await browser.new_context(
+                user_agent=user_agent, locale="pl-PL", extra_http_headers=fingerprint
+            )
         try:
             page = await context.new_page()
             try:
@@ -363,7 +382,8 @@ async def _fetch_html_with_proxy_rotation(browser: Browser, url: str) -> str | N
 
         if html is not None:
             return html
-        _proxy_pool.report_failure(proxy, logger)
+        if proxy is not None:
+            _proxy_pool.report_failure(proxy, logger)
         logger.error(
             "Pracuj.pl fetch failed via proxy %r (attempt %d/%d): url=%r",
             proxy,
@@ -580,13 +600,7 @@ class PracujConnector(JobBoardConnector):
 
         blocked: list[tuple[str, int]] = []
         async with async_playwright() as playwright:
-            # A per-context `proxy` override (see `_fetch_html_with_proxy_rotation`) is
-            # silently ignored on Chromium/Windows unless the browser itself is launched with
-            # a proxy set -- "http://per-context" is Playwright's own documented placeholder
-            # for this case.
-            browser = await playwright.chromium.launch(
-                headless=True, proxy={"server": "http://per-context"}
-            )
+            browser = await _launch_browser(playwright)
             try:
                 (
                     offers,
@@ -673,9 +687,7 @@ class PracujConnector(JobBoardConnector):
 
     async def retry_detail_fetch(self, session: AsyncSession, source: Source, url: str) -> bool:
         async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch(
-                headless=True, proxy={"server": "http://per-context"}
-            )
+            browser = await _launch_browser(playwright)
             try:
                 # Let BlockedFetchError propagate uncaught -- the caller (the DLQ retry
                 # handler) is what decides how a still-blocked row is marked.

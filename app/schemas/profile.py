@@ -99,6 +99,9 @@ class Profile(BaseModel):
     location_preference: str | None = None
     remote_preference: bool | None = None
     deal_breakers: list[str] = Field(default_factory=list)
+    # Roles to skip entirely (e.g. "Project Manager", "QA"), matched against the offer *title*
+    # only, whole-word: a hit scores the offer 0 without calling the LLM (app/llm/matcher.py).
+    title_exclusions: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_salary_target_not_below_min(self) -> "Profile":

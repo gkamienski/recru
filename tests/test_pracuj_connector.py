@@ -1055,3 +1055,55 @@ async def test_collect_offers_returns_blocked_status_when_mid_run_listing_fetch_
 
 def test_pracuj_supports_detail_retry_is_true() -> None:
     assert PracujConnector().supports_detail_retry() is True
+
+
+@pytest.mark.asyncio
+async def test_fetch_html_with_proxy_rotation_connects_directly_when_pool_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pracuj, "_proxy_pool", ProxyPool(enabled=False))
+
+    async def _ok(page: Any, url: str) -> str | None:
+        return "ok"
+
+    monkeypatch.setattr(pracuj, "_fetch_rendered_page", _ok)
+    context_kwargs: list[dict[str, Any]] = []
+
+    class _RecordingBrowser(_FakeBrowser):
+        async def new_context(self, **kwargs: Any) -> _FakeContext:
+            context_kwargs.append(kwargs)
+            return _FakeContext()
+
+    result = await pracuj._fetch_html_with_proxy_rotation(
+        _RecordingBrowser(),  # type: ignore[arg-type]
+        "https://example.test",
+    )
+
+    assert result == "ok"
+    assert len(context_kwargs) == 1
+    assert "proxy" not in context_kwargs[0]
+
+
+@pytest.mark.asyncio
+async def test_launch_browser_omits_proxy_placeholder_only_when_pool_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    launch_kwargs: list[dict[str, Any]] = []
+
+    class _RecordingChromium(_FakeChromium):
+        async def launch(self, **kwargs: Any) -> _FakeBrowser:
+            launch_kwargs.append(kwargs)
+            return _FakeBrowser()
+
+    playwright = _FakePlaywright()
+    playwright.chromium = _RecordingChromium()
+
+    monkeypatch.setattr(pracuj, "_proxy_pool", ProxyPool(enabled=False))
+    await pracuj._launch_browser(playwright)  # type: ignore[arg-type]
+    monkeypatch.setattr(pracuj, "_proxy_pool", ProxyPool())
+    await pracuj._launch_browser(playwright)  # type: ignore[arg-type]
+
+    assert launch_kwargs == [
+        {"headless": True},
+        {"headless": True, "proxy": {"server": "http://per-context"}},
+    ]

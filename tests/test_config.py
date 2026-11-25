@@ -46,6 +46,7 @@ ENV_KEYS = [
     "API_HOST",
     "API_PORT",
     "CORS_ALLOW_ORIGIN",
+    "DEFAULT_PROFILE_PATH",
 ]
 
 
@@ -103,6 +104,7 @@ def test_settings_applies_defaults_when_optional_fields_absent(
     assert settings.api_port == 8000
     assert settings.solid_jobs_campaign == "recruflow"
     assert settings.cors_allow_origin == "http://localhost:5173"
+    assert settings.default_profile_path == ""
 
 
 def test_settings_raises_when_required_field_missing(

@@ -51,6 +51,7 @@ class ProxyPool:
         request_timeout: float = 10.0,
         target_size: int = 5,
         rand: random.Random | None = None,
+        enabled: bool = True,
     ) -> None:
         # `FreeProxy` defaults to `https=False`, which builds a proxy dict keyed "http"
         # while checking it against an https:// URL. `requests` matches proxy keys by the
@@ -61,6 +62,9 @@ class ProxyPool:
         self._timeout = timeout
         self._request_timeout = request_timeout
         self.target_size = target_size
+        # When disabled (`Settings.proxy_pool_enabled=False`), `top_up` never scrapes and
+        # callers in `http.py`/`sitemap_detail.py` fetch directly instead of asking for a proxy.
+        self.enabled = enabled
         self._rand = rand if rand is not None else random.Random()
         self._lock = threading.Lock()
         self._good: list[str] = []
@@ -114,6 +118,8 @@ class ProxyPool:
         self-heals as proxies get evicted without paying the full scrape cost on the request
         path in the common case.
         """
+        if not self.enabled:
+            return 0
         attempts_budget = max_attempts if max_attempts is not None else self.target_size * 4
         admitted = 0
         attempts = 0
@@ -160,4 +166,7 @@ def get_shared_proxy_pool() -> ProxyPool:
     one pool, so a proxy verified by one connector's traffic is immediately usable by the
     others too, instead of each rediscovering its own set from scratch.
     """
-    return ProxyPool(target_size=get_settings().proxy_pool_target_size)
+    settings = get_settings()
+    return ProxyPool(
+        target_size=settings.proxy_pool_target_size, enabled=settings.proxy_pool_enabled
+    )

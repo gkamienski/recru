@@ -12,6 +12,7 @@ PRACUJ = "pracuj"
 REMOTEOK = "remoteok"
 REMOTIVE = "remotive"
 WE_WORK_REMOTELY = "we_work_remotely"
+COMPANY_CAREERS = "company_careers"
 
 CANONICAL_SENIORITY_LEVELS: tuple[str, ...] = ("junior", "mid", "senior", "lead", "expert")
 

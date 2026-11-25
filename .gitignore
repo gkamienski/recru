@@ -32,3 +32,7 @@ pnpm-debug.log*
 .DS_Store
 .idea/
 .vscode/
+
+# Personal profile loaded on API start (see app/db/default_profile.py)
+profiles/*.json
+!profiles/*.example.json

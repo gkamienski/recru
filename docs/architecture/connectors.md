@@ -19,4 +19,6 @@ contract every connector below follows.
 - [RemoteOK](connectors/remoteok.md) — direct API, no pagination
 - [Remotive](connectors/remotive.md) — direct API, per-category fetch
 - [We Work Remotely](connectors/we-work-remotely.md) — RSS only
+- [Company career sites](connectors/company-careers.md) — public ATS APIs (Greenhouse, Lever,
+  Ashby, Recruitee, Personio) for a curated company list; EU + CH/NO/UK locations only
 - [The Protocol](connectors/the-protocol-spike-failed.md) — spike failed, not implemented (Cloudflare Managed Challenge)

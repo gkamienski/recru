@@ -16,6 +16,7 @@ from app.api.routes.profile import router as profile_router
 from app.api.routes.scheduler import router as scheduler_router
 from app.api.routes.scoring import router as scoring_router
 from app.config import get_settings
+from app.db.default_profile import apply_default_profile
 from app.db.session import get_engine, get_sessionmaker
 from app.scheduler.lifecycle import (
     register_detail_retry_job,
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     async with sessionmaker() as session:
         await ensure_sources_exist(session)
         stale_run_count = await reconcile_stale_running_runs(session)
+        await apply_default_profile(session, settings.default_profile_path)
         await session.commit()
     if stale_run_count:
         logger.warning(

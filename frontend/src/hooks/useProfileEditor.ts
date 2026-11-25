@@ -85,7 +85,11 @@ export function useProfileEditor(): UseProfileEditorResult {
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
 
   useEffect(() => {
-    if (cachedOnMount) return;
+    // A cached draft (saved but not active) has no GET /profile-reachable identity, so the
+    // cache stays authoritative for it. A cached *active* profile is refreshed from the server:
+    // the active row can change behind the editor's back (e.g. the API loading
+    // profiles/default_profile.json on startup), and the cache must not mask that.
+    if (cachedOnMount && !cachedOnMount.is_active) return;
 
     let ignore = false;
 

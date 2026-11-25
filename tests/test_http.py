@@ -299,3 +299,25 @@ def test_fetch_xml_forwards_params(monkeypatch: pytest.MonkeyPatch) -> None:
     assert captured["params"] == {"page": 1}
     assert captured["headers"]["User-Agent"] == TEST_USER_AGENT
     assert captured["headers"]["X-Api-Version"] == "1.0"
+
+
+def test_fetch_json_connects_directly_when_proxy_pool_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def _fake_get(*args: Any, **kwargs: Any) -> _FakeResponse:
+        captured.update(kwargs)
+        return _FakeResponse(json_data={"ok": True})
+
+    def _should_not_ask_for_proxy(self: ProxyPool, logger: logging.Logger) -> str | None:
+        raise AssertionError("must not ask the pool for a proxy when it is disabled")
+
+    monkeypatch.setattr(http._proxy_pool, "enabled", False)
+    monkeypatch.setattr(ProxyPool, "get_proxy", _should_not_ask_for_proxy)
+    monkeypatch.setattr(httpx, "get", _fake_get)
+
+    result = fetch_json("https://example.com/offers", source_name="Example", logger=_LOGGER)
+
+    assert result == {"ok": True}
+    assert captured["proxy"] is None

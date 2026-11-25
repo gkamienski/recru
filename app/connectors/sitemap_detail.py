@@ -72,9 +72,11 @@ class SitemapDetailPageConnector(JobBoardConnector, ABC):
     def _fetch_detail_html(self, url: str) -> str | None:
         last_status_code: int | None = None
         for attempt in range(1, _MAX_PROXY_ATTEMPTS + 1):
-            proxy = _proxy_pool.get_proxy(logger)
-            if proxy is None:
-                continue
+            proxy: str | None = None  # None = direct connection
+            if _proxy_pool.enabled:
+                proxy = _proxy_pool.get_proxy(logger)
+                if proxy is None:
+                    continue
 
             try:
                 response = httpx.get(
@@ -95,7 +97,8 @@ class SitemapDetailPageConnector(JobBoardConnector, ABC):
                     url,
                     exc_info=True,
                 )
-                _proxy_pool.report_failure(proxy, logger)
+                if proxy is not None:
+                    _proxy_pool.report_failure(proxy, logger)
                 continue
             except httpx.HTTPError:
                 last_status_code = None
@@ -107,7 +110,8 @@ class SitemapDetailPageConnector(JobBoardConnector, ABC):
                     url,
                     exc_info=True,
                 )
-                _proxy_pool.report_failure(proxy, logger)
+                if proxy is not None:
+                    _proxy_pool.report_failure(proxy, logger)
                 continue
 
             return response.text

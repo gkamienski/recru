@@ -181,8 +181,10 @@
   useProfileEditor.ts` closes this gap by caching the full last-known `ProfileResponse` (`id`,
   `is_active`, `profile`, ...) to `localStorage` (key `recruflow.profileEditor`) after every
   successful save/activate/upload, and preferring that cached copy over a fresh `GET /profile` on
-  mount. This is why the hook does not call `fetchProfile()` at all when a cached response exists
-  — the cached copy already reflects the last save, which is the entire point of caching it. This
+  mount when it is a *draft* (`is_active: false`) — the cached copy already reflects the last save,
+  which is the entire point of caching it. A cached *active* profile is still shown immediately but
+  then refreshed from `GET /profile`, because the active row can change without the editor (see
+  "Default profile file" below) and a stale cache would otherwise mask it indefinitely. This
   is a deliberate, documented complexity (not an accidental one): the alternative would have been
   a new "get profile by id" GET endpoint plus a URL-based `?profileId=` scheme, rejected as
   unnecessary API surface for what a client-side cache already solves for a single-user local tool.
@@ -203,7 +205,7 @@
   `useEffect` calling `setState` synchronously — `eslint-plugin-react-hooks`'s
   `react-hooks/set-state-in-effect` rule rejects that pattern) so the cached branch never touches
   the network at all; the effect only runs (and only calls `fetchProfile()`) when nothing was
-  cached.
+  cached or the cached response is the active profile.
 - **`frontend/src/lib/profileValidation.ts`**: pure functions, no I/O (mirrors
   `app/ingestion/normalize.py`'s "small pure functions" style on the Python side).
   `validateProfile(profile)` flags each list entry's required sub-field
@@ -235,3 +237,25 @@
   `<nav>` with two links ("Offers"/"Profile") — `OfferListPage` previously had no navigation
   anywhere else since it was the only page; this is the minimum needed to make two pages mutually
   reachable, not a general navigation system built ahead of need.
+
+### Default profile file
+
+- **Purpose**: keep the candidate's profile as a plain JSON file so it survives database resets and
+  never has to be re-entered through the editor or re-extracted from a CV by the LLM.
+- **`app/db/default_profile.py`**: `load_default_profile(path)` validates the file against the
+  `Profile` schema (`DefaultProfileError` on invalid content, `None` when the file is missing);
+  `apply_default_profile(session, path_setting)` upserts it via `upsert_active_profile`. The
+  FastAPI lifespan calls it once on every API start, right after `ensure_sources_exist`.
+- **Configuration**: `Settings.default_profile_path` (env `DEFAULT_PROFILE_PATH`), empty =
+  disabled. `docker-compose.yml` sets it for the `api` service only
+  (`/app/profiles/default_profile.json`, bind-mounted from `./profiles`), so the test suite never
+  picks up a developer's personal file.
+- **Semantics**: while the file exists it is the source of truth — UI edits to the active profile
+  are overwritten on the next API start. `upsert_profile` only invalidates match scores when the
+  data actually changed, so restarting with an unchanged file keeps existing scores. A missing file
+  is a no-op; an invalid file is logged and skipped so it never blocks startup.
+- **`title_exclusions`**: roles to skip entirely, matched whole-word against the offer title
+  only and scored 0 without the LLM (see matching.md). Not editable in the profile editor yet,
+  only via this file; the editor preserves it on save because it spreads the whole profile.
+- **Privacy**: `profiles/*.json` is gitignored (personal data); only
+  `profiles/default_profile.example.json` is committed, and a unit test keeps it schema-valid.

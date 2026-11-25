@@ -156,3 +156,15 @@ def test_get_shared_proxy_pool_returns_same_instance_across_calls() -> None:
 
 def test_get_shared_proxy_pool_uses_settings_target_size() -> None:
     assert get_shared_proxy_pool().target_size == get_settings().proxy_pool_target_size
+
+
+def test_top_up_never_scrapes_when_pool_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    pool = ProxyPool(target_size=2, enabled=False)
+
+    def _should_not_scrape(self: ProxyPool, logger: logging.Logger) -> str | None:
+        raise AssertionError("should not scrape")
+
+    monkeypatch.setattr(ProxyPool, "_scrape_one", _should_not_scrape)
+
+    assert pool.top_up(_LOGGER) == 0
+    assert pool.size() == 0

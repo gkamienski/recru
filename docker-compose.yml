@@ -5,10 +5,19 @@ services:
       dockerfile: Dockerfile
       target: runtime
     env_file: .env
+    # Set here (not in .env) so `make test` on the host never picks them up.
+    environment:
+      - DEFAULT_PROFILE_PATH=/app/profiles/default_profile.json
+      # Fetch directly instead of via the free-proxy pool, which is often empty and then
+      # zeroes every source. Pracuj.pl is proxy-only and keeps needing the pool.
+      - PROXY_POOL_ENABLED=false
+      - COMPANY_CAREERS_PATH=/app/sources/companies.json
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:
       - ./app:/app/app
+      - ./profiles:/app/profiles
+      - ./sources:/app/sources
       - ./alembic:/app/alembic
       - ./alembic.ini:/app/alembic.ini
     depends_on:

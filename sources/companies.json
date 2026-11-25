@@ -1,0 +1,136 @@
+{
+  "_readme": "Companies whose public ATS career boards the 'company_careers' connector reads. ats: greenhouse | lever | ashby | recruitee | personio. slug: the company's board id (boards.greenhouse.io/<slug>, jobs.lever.co/<slug>, jobs.ashbyhq.com/<slug>, <slug>.recruitee.com, <slug>.jobs.personio.de). country: ISO code used only when a job's own location is empty or just 'Remote'. region: 'eu' for Lever's EU instance. Every entry below was checked live on 2026-11-25.",
+  "companies": [
+    {
+      "name": "N26",
+      "ats": "greenhouse",
+      "slug": "n26",
+      "country": "DE"
+    },
+    {
+      "name": "Celonis",
+      "ats": "greenhouse",
+      "slug": "celonis",
+      "country": "DE"
+    },
+    {
+      "name": "Adyen",
+      "ats": "greenhouse",
+      "slug": "adyen",
+      "country": "NL"
+    },
+    {
+      "name": "Deliveroo",
+      "ats": "greenhouse",
+      "slug": "deliveroo",
+      "country": "GB"
+    },
+    {
+      "name": "SumUp",
+      "ats": "greenhouse",
+      "slug": "sumup",
+      "country": "GB"
+    },
+    {
+      "name": "Contentful",
+      "ats": "greenhouse",
+      "slug": "contentful",
+      "country": "DE"
+    },
+    {
+      "name": "Monzo",
+      "ats": "greenhouse",
+      "slug": "monzo",
+      "country": "GB"
+    },
+    {
+      "name": "HelloFresh",
+      "ats": "greenhouse",
+      "slug": "hellofresh",
+      "country": "DE"
+    },
+    {
+      "name": "Trustpilot",
+      "ats": "greenhouse",
+      "slug": "trustpilot",
+      "country": "DK"
+    },
+    {
+      "name": "Wolt",
+      "ats": "greenhouse",
+      "slug": "wolt",
+      "country": "FI"
+    },
+    {
+      "name": "Spotify",
+      "ats": "lever",
+      "slug": "spotify",
+      "country": "SE"
+    },
+    {
+      "name": "Qonto",
+      "ats": "lever",
+      "slug": "qonto",
+      "country": "FR"
+    },
+    {
+      "name": "Synthesia",
+      "ats": "ashby",
+      "slug": "synthesia",
+      "country": "GB"
+    },
+    {
+      "name": "n8n",
+      "ats": "ashby",
+      "slug": "n8n",
+      "country": "DE"
+    },
+    {
+      "name": "DeepL",
+      "ats": "ashby",
+      "slug": "deepl",
+      "country": "DE"
+    },
+    {
+      "name": "Pleo",
+      "ats": "ashby",
+      "slug": "pleo",
+      "country": "DK"
+    },
+    {
+      "name": "ElevenLabs",
+      "ats": "ashby",
+      "slug": "elevenlabs"
+    },
+    {
+      "name": "Lovable",
+      "ats": "ashby",
+      "slug": "lovable",
+      "country": "SE"
+    },
+    {
+      "name": "bunq",
+      "ats": "recruitee",
+      "slug": "bunq",
+      "country": "NL"
+    },
+    {
+      "name": "Fastned",
+      "ats": "recruitee",
+      "slug": "fastned",
+      "country": "NL"
+    },
+    {
+      "name": "Vandebron",
+      "ats": "recruitee",
+      "slug": "vandebron",
+      "country": "NL"
+    },
+    {
+      "name": "Personio",
+      "ats": "personio",
+      "slug": "personio",
+      "country": "DE"
+    }
+  ]
+}

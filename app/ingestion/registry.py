@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.connectors import we_work_remotely
 from app.connectors.bulldogjob import BulldogjobConnector
+from app.connectors.company_careers import CompanyCareersConnector
 from app.connectors.justjoinit import JustJoinItConnector
 from app.connectors.nofluffjobs import NoFluffJobsConnector
 from app.connectors.pracuj import PracujConnector
@@ -18,6 +19,7 @@ from app.connectors.solid_jobs import SolidJobsConnector
 from app.db.models import Source
 from app.ingestion.normalize import (
     BULLDOGJOB,
+    COMPANY_CAREERS,
     JUSTJOINIT,
     NOFLUFFJOBS,
     PRACUJ,
@@ -74,6 +76,7 @@ _rocket_jobs = RocketJobsConnector()
 _pracuj = PracujConnector()
 _remoteok = RemoteOKConnector()
 _remotive = RemotiveConnector()
+_company_careers = CompanyCareersConnector()
 
 CONNECTOR_REGISTRY: dict[str, ConnectorSpec] = {
     SOLID_JOBS: ConnectorSpec(
@@ -145,6 +148,18 @@ CONNECTOR_REGISTRY: dict[str, ConnectorSpec] = {
         name=WE_WORK_REMOTELY,
         label=we_work_remotely.NAME,
         dispatch=we_work_remotely.run_we_work_remotely_ingestion,
+    ),
+    COMPANY_CAREERS: ConnectorSpec(
+        name=COMPANY_CAREERS,
+        label=_company_careers.name,
+        dispatch=_company_careers.run,
+        # Company boards list only currently open jobs, so the shared "last 7 days" seed
+        # range would drop most of them; and one run is one request per company in the
+        # list, so hourly is plenty and stays polite to the ATS APIs.
+        seed_config_overrides={
+            "schedule": {"type": "interval", "seconds": 3600},
+            "fetch_range": {"mode": "all"},
+        },
     ),
 }
 

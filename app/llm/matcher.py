@@ -37,8 +37,6 @@ LANGCHAIN_SOURCES = frozenset(CONNECTOR_REGISTRY.keys())
 
 _DEAL_BREAKER_SCORE_CAP: int = 40
 
-_HARD_SKILL_MISS_CAP: int = 25
-
 _CONSERVATIVE_SALARY_SCORE_CAP: float = 0.5
 
 _LLM_REQUEST_TIMEOUT_SECONDS = 120.0
@@ -173,20 +171,45 @@ def _offer_haystack(offer: Offer) -> str:
     ).lower()
 
 
-def _deal_breaker_hit(profile: Profile, offer: Offer) -> str | None:
+def _term_pattern(term: str) -> str | None:
     # Tokens are joined with an *optional* (zero-or-more) separator, not a required one,
     # so "on-site only" matches "on-site only", "onsite only", and "on site only" alike —
-    # a hyphen in the deal-breaker may or may not appear as any separator in the offer text.
-    # Single-token deal-breakers (e.g. "Java") get no internal joiner at all, so the outer
-    # \b anchors alone still block a false match inside "JavaScript" (no boundary exists
-    # between "java" and "script" there since both are word characters).
+    # a hyphen in the term may or may not appear as any separator in the offer text.
+    #
+    # The outer guards stop a match from running into an adjacent word character, so "Java"
+    # never matches inside "JavaScript". They are applied only on an edge whose own character
+    # is a word character: a plain \b there would need a word/non-word transition, which never
+    # exists next to a symbol, so "C#" (ends in "#") and ".NET" (starts with ".") could never
+    # match anything. With per-edge guards "C#" matches "c#/.net" and ".NET" matches both
+    # ".net" and "asp.net".
+    tokens = _tokenize(term)
+    if not tokens:
+        return None
+    body = r"[\s\-_/]*".join(re.escape(token) for token in tokens)
+    left = r"(?<!\w)" if re.match(r"\w", tokens[0][0]) else ""
+    right = r"(?!\w)" if re.match(r"\w", tokens[-1][-1]) else ""
+    return left + body + right
+
+
+def _term_found(term: str, haystack: str) -> bool:
+    pattern = _term_pattern(term)
+    return pattern is not None and re.search(pattern, haystack) is not None
+
+
+def _title_exclusion_hit(profile: Profile, offer: Offer) -> str | None:
+    # Title only, unlike deal-breakers: a .NET role whose description says "you'll work with
+    # the Project Manager" must not be excluded, while "Project Manager (.NET team)" must.
+    title = (offer.title or "").lower()
+    for exclusion in profile.title_exclusions:
+        if _term_found(exclusion, title):
+            return exclusion
+    return None
+
+
+def _deal_breaker_hit(profile: Profile, offer: Offer) -> str | None:
     haystack = _offer_haystack(offer)
     for deal_breaker in profile.deal_breakers:
-        tokens = _tokenize(deal_breaker)
-        if not tokens:
-            continue
-        pattern = r"\b" + r"[\s\-_/]*".join(re.escape(token) for token in tokens) + r"\b"
-        if re.search(pattern, haystack):
+        if _term_found(deal_breaker, haystack):
             return deal_breaker
     return None
 
@@ -194,27 +217,59 @@ def _deal_breaker_hit(profile: Profile, offer: Offer) -> str | None:
 def _missing_hard_skills(profile: Profile, offer: Offer) -> bool:
     # Inverse of _deal_breaker_hit: True only when the profile has at least one skill flagged
     # hard and none of them are found in the offer haystack (OR semantics — any single match
-    # clears the veto). Uses the exact same word-boundary/optional-separator regex construction.
-    hard_skills = hard_skill_names(profile)
+    # clears the veto). Uses the exact same `_term_found` matching as deal-breakers. A hard
+    # skill that tokenizes to nothing can never be found, so it is ignored like before.
+    hard_skills = [name for name in hard_skill_names(profile) if _term_pattern(name)]
     if not hard_skills:
         return False
     haystack = _offer_haystack(offer)
-    for hard_skill in hard_skills:
-        tokens = _tokenize(hard_skill)
-        if not tokens:
-            continue
-        pattern = r"\b" + r"[\s\-_/]*".join(re.escape(token) for token in tokens) + r"\b"
-        if re.search(pattern, haystack):
-            return False
-    return True
+    return not any(_term_found(hard_skill, haystack) for hard_skill in hard_skills)
 
 
 def _cap_score_for_deal_breaker(score_percent: int) -> int:
     return min(score_percent, _DEAL_BREAKER_SCORE_CAP)
 
 
-def _cap_score_for_missing_hard_skill(score_percent: int) -> int:
-    return min(score_percent, _HARD_SKILL_MISS_CAP)
+def _zero_score(*, offer_id: int, profile_id: int, rationale: str) -> MatchScore:
+    return MatchScore(
+        offer_id=offer_id,
+        profile_id=profile_id,
+        engine="langchain",
+        score_percent=0,
+        dimensions={dim: 0.0 for dim in DIMENSION_WEIGHTS},
+        rationale=rationale,
+    )
+
+
+def _prefilter_score(
+    *, offer_id: int, profile_id: int, profile: Profile, offer: Offer
+) -> MatchScore | None:
+    """Deterministic pre-filters that decide an offer is a non-match before the LLM runs.
+
+    An offer for an excluded role, or mentioning none of the profile's hard skills, is a
+    non-match by the candidate's own definition, so it is scored 0 without calling the LLM.
+    Previously the LLM scored every offer first and caps were applied afterwards, which spent
+    nearly all scoring time on offers (other stacks, PM/QA roles, ...) that could never rank.
+    """
+    excluded = _title_exclusion_hit(profile, offer)
+    if excluded is not None:
+        return _zero_score(
+            offer_id=offer_id,
+            profile_id=profile_id,
+            rationale=(
+                f"Offer title matches excluded role '{excluded}'; scored 0 without LLM evaluation."
+            ),
+        )
+    if _missing_hard_skills(profile, offer):
+        return _zero_score(
+            offer_id=offer_id,
+            profile_id=profile_id,
+            rationale=(
+                f"None of the required hard skills ({', '.join(hard_skill_names(profile))}) "
+                "were found in this offer; scored 0 without LLM evaluation."
+            ),
+        )
+    return None
 
 
 def _apply_missing_salary_conservatism(output: _MatcherOutput, profile: Profile) -> _MatcherOutput:
@@ -240,6 +295,12 @@ async def _score_offer(
     profile: Profile,
     offer: Offer,
 ) -> MatchScore:
+    prefiltered = _prefilter_score(
+        offer_id=offer_id, profile_id=profile_id, profile=profile, offer=offer
+    )
+    if prefiltered is not None:
+        return prefiltered
+
     try:
         output = await chain.ainvoke(_build_messages(profile, offer))
     except (httpx.HTTPError, OSError) as exc:
@@ -259,14 +320,6 @@ async def _score_offer(
         rationale = (
             f"{rationale} Deal-breaker matched: '{deal_breaker}'; "
             f"score capped at {_DEAL_BREAKER_SCORE_CAP}."
-        )
-
-    if _missing_hard_skills(profile, offer):
-        score_percent = _cap_score_for_missing_hard_skill(score_percent)
-        rationale = (
-            f"{rationale} None of the required hard skills "
-            f"({', '.join(hard_skill_names(profile))}) were found in this offer; "
-            f"score capped at {_HARD_SKILL_MISS_CAP}."
         )
 
     dimensions = {dim: getattr(output, dim) for dim in DIMENSION_WEIGHTS}

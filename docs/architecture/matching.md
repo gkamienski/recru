@@ -121,15 +121,24 @@
     `_offer_haystack(offer)` helper both functions call) rather than inventing new matching logic,
     so the same punctuation-variant and word-boundary guarantees apply symmetrically (`"Java"`
     still won't false-match inside `"JavaScript"`).
-  - `_cap_score_for_missing_hard_skill` caps `score_percent` at `_HARD_SKILL_MISS_CAP = 25`, only
-    ever lowering, never raising. Both caps are applied unconditionally in sequence in
-    `score_offer_with_langchain` (deal-breaker check first, by precedent) — since
-    `_HARD_SKILL_MISS_CAP` (25) is lower than `_DEAL_BREAKER_SCORE_CAP` (40), this composes as
-    `min()` of both cap values for free, with no extra bookkeeping, when an offer trips both
-    checks at once; each cap independently appends its own explanation to `rationale`, so a
-    doubly-capped score's rationale names both the matched deal-breaker and the missing hard
-    skills. No skill flagged `hard` (the default) never triggers this cap, so existing uncapped
-    scores are unaffected.
+  - **A hard skill miss skips the LLM and scores 0.** `_score_offer` checks
+    `_missing_hard_skills` *before* calling the chain and, on a miss, returns
+    `_hard_skill_miss_score`: `score_percent=0`, every dimension `0.0`, and a rationale naming the
+    missing hard skills. This replaced an earlier post-LLM cap (`_HARD_SKILL_MISS_CAP = 25`):
+    with a large multi-board backlog, nearly all LLM time went to offers for other stacks or
+    roles that the cap then discarded anyway (~30 s per offer on a CPU-bound Ollama). A deal
+    breaker is not evaluated for such an offer — the miss already decides it.
+  - **Title exclusions run first.** `Profile.title_exclusions` (e.g. `"Project Manager"`,
+    `"QA"`) is matched against the offer *title only* with the same `_term_found` whole-word
+    matching; a hit returns a 0 score without the LLM, before the hard-skill check
+    (`_prefilter_score`). Title-only on purpose: unlike `deal_breakers`, a .NET role whose
+    description mentions working with a Project Manager must not be excluded.
+  - **Symbol-edged terms**: `_term_pattern` (shared by deal-breakers and hard skills) guards an
+    edge against adjacent word characters only when that edge's own character is a word
+    character. A plain `\b` needs a word/non-word transition, which never exists next to a
+    symbol, so `"C#"`, `".NET"` and `"C++"` previously never matched any offer at all.
+    `"Java"` still never matches inside `"JavaScript"`, and `".NET"` now also matches
+    `"ASP.NET"`.
 - **Missing-field conservatism is a code-level backstop, not prompt-only** —
   `_apply_missing_salary_conservatism` clamps `salary_fit` to `<= 0.5` and appends a note to the
   rationale whenever `Profile.salary_min` and `Profile.salary_target` are both absent, regardless of
