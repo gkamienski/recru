@@ -13,6 +13,14 @@ entries), one company per pagination "page":
 | ashby      | https://api.ashbyhq.com/posting-api/job-board/{slug}            |
 | recruitee  | https://{slug}.recruitee.com/api/offers/                        |
 | personio   | https://{slug}.jobs.personio.de/xml?language=en                 |
+| smartrecruiters | https://api.smartrecruiters.com/v1/companies/{slug}/postings (paged) |
+| workable   | https://apply.workable.com/api/v1/widget/accounts/{slug}?details=true |
+| teamtailor | https://{slug}.teamtailor.com/jobs.rss (paged by `offset`)      |
+| workday    | POST https://{tenant}.{wdN}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs |
+
+Workday slugs are `"{tenant}.{wdN}/{site}"`, e.g. `"nvidia.wd5/NVIDIAExternalCareerSite"`.
+SmartRecruiters and Workday listings carry no description: it is fetched per job, only for
+jobs in the target region and at most `MAX_DETAIL_FETCHES` per company per run.
 
 Only jobs located in the EU-27, Switzerland, Norway or the UK are kept (`europe.py`); a job
 whose location data says nothing usable ("Remote") falls back to the company's own `country`.
@@ -31,7 +39,8 @@ import json
 import logging
 import re
 import xml.etree.ElementTree as ET
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -50,7 +59,29 @@ logger = logging.getLogger(__name__)
 
 NAME = "Company career sites"
 
-AtsName = Literal["greenhouse", "lever", "ashby", "recruitee", "personio"]
+AtsName = Literal[
+    "greenhouse",
+    "lever",
+    "ashby",
+    "recruitee",
+    "personio",
+    "smartrecruiters",
+    "workable",
+    "teamtailor",
+    "workday",
+]
+
+# Per-job detail requests (SmartRecruiters, Workday) made for one company in one run; jobs
+# past the cap are still ingested, only without a description.
+MAX_DETAIL_FETCHES = 150
+# Safety caps on paged listings, so one huge employer cannot stall the whole run.
+_SMARTRECRUITERS_PAGE_SIZE = 100
+_SMARTRECRUITERS_MAX_PAGES = 20
+_TEAMTAILOR_MAX_PAGES = 30
+_WORKDAY_PAGE_SIZE = 20  # the largest page Workday's job search accepts
+_WORKDAY_MAX_PAGES = 50
+_WORKDAY_SLUG_RE = re.compile(r"^(?P<tenant>[\w-]+)\.(?P<wd>wd\d+)/(?P<site>[\w-]+)$")
+_TEAMTAILOR_NS = "{https://teamtailor.com/locations}"
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _BLANK_LINES_RE = re.compile(r"\n\s*\n+")
@@ -326,18 +357,374 @@ def _personio_jobs(company: CompanyEntry, root: ET.Element) -> list[_Job]:
     return result
 
 
-def _fetch_company(company: CompanyEntry, *, with_content: bool = True) -> list[_Job] | None:
-    """Fetch and adapt one company's board. `with_content=False` skips Greenhouse's job
-    descriptions (an order of magnitude smaller payload) for bulk discovery runs."""
-    if company.ats == "personio":
+def _smartrecruiters_job(company: CompanyEntry, raw: dict[str, Any]) -> _Job:
+    location = raw.get("location") or {}
+    code = location.get("country")
+    texts = [location.get("fullLocation"), location.get("city")]
+    job_id = raw.get("id")
+    normalized = _offer(
+        company,
+        job_id=job_id,
+        title=raw.get("name"),
+        url=f"https://jobs.smartrecruiters.com/{company.slug}/{job_id}" if job_id else None,
+        location=location.get("fullLocation") or _join(texts, separator=", "),
+        remote=bool(location.get("remote")),
+        posted_at=raw.get("releasedDate"),
+        description=None,
+        tags=[(raw.get("department") or {}).get("label"), (raw.get("function") or {}).get("label")],
+    )
+    in_target = location_in_target(texts, [code] if isinstance(code, str) else [])
+    return normalized, raw, in_target
+
+
+def _smartrecruiters_description(detail: Any) -> str | None:
+    sections = ((detail or {}).get("jobAd") or {}).get("sections") or {}
+    parts = [
+        html_to_text((sections.get(key) or {}).get("text"))
+        for key in ("jobDescription", "qualifications", "additionalInformation")
+    ]
+    return _join(parts, separator="\n\n")
+
+
+def _workable_jobs(company: CompanyEntry, payload: Any) -> list[_Job] | None:
+    jobs = payload.get("jobs") if isinstance(payload, dict) else None
+    if not isinstance(jobs, list):
+        return None
+    result: list[_Job] = []
+    for raw in (job for job in jobs if isinstance(job, dict)):
+        locations = [
+            loc
+            for loc in raw.get("locations") or []
+            if isinstance(loc, dict) and not loc.get("hidden")
+        ]
+        texts = [raw.get("city"), raw.get("country")] + [
+            text for loc in locations for text in (loc.get("city"), loc.get("country"))
+        ]
+        codes = [loc.get("countryCode") for loc in locations]
+        description = _join(
+            [html_to_text(raw.get(key)) for key in ("description", "requirements", "benefits")],
+            separator="\n\n",
+        )
+        normalized = _offer(
+            company,
+            job_id=raw.get("shortcode"),
+            title=raw.get("title"),
+            url=raw.get("url") or raw.get("shortlink"),
+            location=_join(
+                [_join([loc.get("city"), loc.get("country")], ", ") for loc in locations]
+                or [_join([raw.get("city"), raw.get("country")], ", ")]
+            ),
+            remote=bool(raw.get("telecommuting")),
+            posted_at=raw.get("published_on") or raw.get("created_at"),
+            description=description,
+            tags=[raw.get("department"), raw.get("function")],
+        )
+        result.append((normalized, raw, location_in_target(texts, codes)))
+    return result
+
+
+def _rfc822_to_iso(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        return parsedate_to_datetime(value).isoformat()
+    except (TypeError, ValueError):
+        return value
+
+
+def _teamtailor_jobs(company: CompanyEntry, root: ET.Element) -> list[_Job]:
+    result: list[_Job] = []
+    for item in root.iter("item"):
+        locations = [
+            {
+                "name": (loc.findtext(f"{_TEAMTAILOR_NS}name") or "").strip(),
+                "city": (loc.findtext(f"{_TEAMTAILOR_NS}city") or "").strip(),
+                "country": (loc.findtext(f"{_TEAMTAILOR_NS}country") or "").strip(),
+            }
+            for loc in item.iter(f"{_TEAMTAILOR_NS}location")
+        ]
+        department = (item.findtext(f"{_TEAMTAILOR_NS}department") or "").strip()
+        remote_status = (item.findtext("remoteStatus") or "").strip().lower()
+        description = item.findtext("description") or ""
+        raw: dict[str, Any] = {
+            "guid": (item.findtext("guid") or "").strip(),
+            "title": (item.findtext("title") or "").strip(),
+            "link": (item.findtext("link") or "").strip(),
+            "pubDate": (item.findtext("pubDate") or "").strip(),
+            "remoteStatus": remote_status,
+            "department": department,
+            "locations": locations,
+            "description": description,
+        }
+        texts = [text for loc in locations for text in loc.values()]
+        normalized = _offer(
+            company,
+            job_id=raw["guid"] or raw["link"],
+            title=raw["title"],
+            url=raw["link"],
+            location=_join(
+                [loc["name"] or _join([loc["city"], loc["country"]], ", ") for loc in locations]
+            ),
+            remote=remote_status in ("fully", "remote", "fully_remote"),
+            posted_at=_rfc822_to_iso(raw["pubDate"]),
+            description=html_to_text(description),
+            tags=[department],
+        )
+        result.append((normalized, raw, location_in_target(texts)))
+    return result
+
+
+_WORKDAY_POSTED_RE = re.compile(r"(\d+)\+?\s+days?\s+ago", re.IGNORECASE)
+
+
+def _workday_posted_at(value: Any, *, today: datetime | None = None) -> str | None:
+    """Workday listings only say "Posted Today" / "Posted Yesterday" / "Posted 3 Days Ago"
+    ("30+ Days Ago" counts as 30)."""
+    if not isinstance(value, str) or not value:
+        return None
+    now = today or datetime.now(tz=UTC)
+    lowered = value.lower()
+    if "today" in lowered:
+        days = 0
+    elif "yesterday" in lowered:
+        days = 1
+    else:
+        match = _WORKDAY_POSTED_RE.search(value)
+        if match is None:
+            return None
+        days = int(match.group(1))
+    return (now - timedelta(days=days)).date().isoformat()
+
+
+def _workday_location_text(raw: dict[str, Any]) -> list[str | None]:
+    # "locationsText" is the location for single-location jobs and just "3 Locations"
+    # otherwise; the first segment of "externalPath" (/job/Poland-Warsaw/...) always names
+    # the primary location.
+    path_parts = str(raw.get("externalPath") or "").strip("/").split("/")
+    path_location = path_parts[1].replace("-", " ") if len(path_parts) > 2 else None
+    return [raw.get("locationsText"), path_location]
+
+
+def _workday_job(company: CompanyEntry, base_url: str, raw: dict[str, Any]) -> _Job:
+    external_path = str(raw.get("externalPath") or "")
+    texts = _workday_location_text(raw)
+    normalized = _offer(
+        company,
+        job_id=external_path.rstrip("/").rsplit("/", 1)[-1] or None,
+        title=raw.get("title"),
+        url=f"{base_url}{external_path}" if external_path else None,
+        location=_join(texts),
+        remote="remote" in " ".join(t or "" for t in texts).lower(),
+        posted_at=_workday_posted_at(raw.get("postedOn")),
+        description=None,
+        tags=[],
+    )
+    return normalized, raw, location_in_target(texts)
+
+
+def _apply_workday_detail(job: _Job, detail: Any) -> _Job:
+    normalized, raw, in_target = job
+    info = (detail or {}).get("jobPostingInfo") if isinstance(detail, dict) else None
+    if not isinstance(info, dict):
+        return job
+    locations = [info.get("location"), *(info.get("additionalLocations") or [])]
+    code = ((info.get("jobRequisitionLocation") or {}).get("country") or {}).get("alpha2Code")
+    refined = location_in_target(locations, [code] if isinstance(code, str) else [])
+    normalized = {
+        **normalized,
+        "description": html_to_text(info.get("jobDescription")),
+        "location": _join(locations) or normalized["location"],
+        "posted_at": info.get("startDate") or normalized["posted_at"],
+    }
+    return normalized, raw, refined if refined is not None else in_target
+
+
+def _with_details(
+    company: CompanyEntry, jobs: list[_Job], fetch_detail: Any, apply_detail: Any
+) -> list[_Job]:
+    """Fill in descriptions for kept jobs, at most `MAX_DETAIL_FETCHES` of them. A failed
+    detail request leaves that job without a description instead of dropping it."""
+    budget = MAX_DETAIL_FETCHES
+    result: list[_Job] = []
+    for job in jobs:
+        if budget > 0 and _keep(company, job[2]):
+            budget -= 1
+            try:
+                detail = fetch_detail(job)
+            except BlockedFetchError:
+                detail = None
+            if detail is not None:
+                job = apply_detail(job, detail)
+        result.append(job)
+    return result
+
+
+def _fetch_smartrecruiters(company: CompanyEntry, *, with_content: bool) -> list[_Job] | None:
+    base = f"https://api.smartrecruiters.com/v1/companies/{company.slug}/postings"
+    source = f"{NAME} ({company.name})"
+    jobs: list[_Job] = []
+    for page in range(_SMARTRECRUITERS_MAX_PAGES):
+        payload = fetch_json(
+            base,
+            source_name=source,
+            logger=logger,
+            params={
+                "limit": _SMARTRECRUITERS_PAGE_SIZE,
+                "offset": page * _SMARTRECRUITERS_PAGE_SIZE,
+            },
+            timeout=30.0,
+        )
+        content = payload.get("content") if isinstance(payload, dict) else None
+        if not isinstance(payload, dict) or not isinstance(content, list):
+            if page == 0:
+                if payload is not None:
+                    logger.error(
+                        "%s returned an unexpected payload shape for %s", NAME, company.name
+                    )
+                return None
+            break  # keep what the earlier pages returned
+        jobs.extend(_smartrecruiters_job(company, raw) for raw in content if isinstance(raw, dict))
+        total = payload.get("totalFound")
+        fetched = (page + 1) * _SMARTRECRUITERS_PAGE_SIZE
+        if not content or (isinstance(total, int) and fetched >= total):
+            break
+    if not with_content:
+        return jobs
+
+    def _detail(job: _Job) -> Any:
+        return fetch_json(
+            f"{base}/{job[1].get('id')}", source_name=source, logger=logger, timeout=30.0
+        )
+
+    def _apply(job: _Job, detail: Any) -> _Job:
+        normalized, raw, in_target = job
+        url = detail.get("postingUrl") if isinstance(detail, dict) else None
+        return (
+            {
+                **normalized,
+                "description": _smartrecruiters_description(detail),
+                "canonical_url": url or normalized["canonical_url"],
+            },
+            raw,
+            in_target,
+        )
+
+    return _with_details(company, jobs, _detail, _apply)
+
+
+def _fetch_teamtailor(company: CompanyEntry) -> list[_Job] | None:
+    jobs: list[_Job] = []
+    seen: set[str] = set()
+    for page in range(_TEAMTAILOR_MAX_PAGES):
         root = fetch_xml(
-            f"https://{company.slug}.jobs.personio.de/xml",
+            f"https://{company.slug}.teamtailor.com/jobs.rss",
             source_name=f"{NAME} ({company.name})",
             logger=logger,
-            params={"language": "en"},
+            params={"offset": len(jobs)} if page else None,
+            timeout=30.0,
         )
-        return None if root is None else _personio_jobs(company, root)
+        if root is None:
+            return None if page == 0 else jobs
+        new = [job for job in _teamtailor_jobs(company, root) if job[0]["external_id"] not in seen]
+        if not new:
+            break  # empty page, or a feed that ignores `offset` and repeats itself
+        seen.update(str(job[0]["external_id"]) for job in new)
+        jobs.extend(new)
+    return jobs
 
+
+def _fetch_workday(company: CompanyEntry, *, with_content: bool) -> list[_Job] | None:
+    match = _WORKDAY_SLUG_RE.match(company.slug)
+    if match is None:
+        logger.error(
+            "%s: Workday slug %r for %s is not '<tenant>.<wdN>/<site>'",
+            NAME,
+            company.slug,
+            company.name,
+        )
+        return None
+    tenant, wd, site = match["tenant"], match["wd"], match["site"]
+    host = f"https://{tenant}.{wd}.myworkdayjobs.com"
+    api = f"{host}/wday/cxs/{tenant}/{site}"
+    source = f"{NAME} ({company.name})"
+    # Workday localizes "postedOn" and location names by Accept-Language.
+    headers = {"Accept": "application/json", "Accept-Language": "en-US"}
+    jobs: list[_Job] = []
+    total: int | None = None
+    for page in range(_WORKDAY_MAX_PAGES):
+        payload = fetch_json(
+            f"{api}/jobs",
+            source_name=source,
+            logger=logger,
+            headers=headers,
+            timeout=30.0,
+            json_body={
+                "appliedFacets": {},
+                "limit": _WORKDAY_PAGE_SIZE,
+                "offset": page * _WORKDAY_PAGE_SIZE,
+                "searchText": "",
+            },
+        )
+        postings = payload.get("jobPostings") if isinstance(payload, dict) else None
+        if not isinstance(payload, dict) or not isinstance(postings, list):
+            if page == 0:
+                if payload is not None:
+                    logger.error(
+                        "%s returned an unexpected payload shape for %s", NAME, company.name
+                    )
+                return None
+            break
+        if total is None and isinstance(payload.get("total"), int):
+            total = payload["total"]  # later pages may report 0
+        jobs.extend(
+            _workday_job(company, f"{host}/{site}", raw)
+            for raw in postings
+            if isinstance(raw, dict)
+        )
+        if not postings or (total is not None and (page + 1) * _WORKDAY_PAGE_SIZE >= total):
+            break
+    if not with_content:
+        return jobs
+
+    def _detail(job: _Job) -> Any:
+        return fetch_json(
+            f"{api}{job[1].get('externalPath')}",
+            source_name=source,
+            logger=logger,
+            headers=headers,
+            timeout=30.0,
+        )
+
+    return _with_details(company, jobs, _detail, _apply_workday_detail)
+
+
+def _fetch_company(company: CompanyEntry, *, with_content: bool = True) -> list[_Job] | None:
+    """Fetch and adapt one company's board. `with_content=False` skips job descriptions
+    where they cost extra (Greenhouse's payload, Workable's details, the per-job requests of
+    SmartRecruiters and Workday) for bulk discovery runs."""
+    if company.ats == "smartrecruiters":
+        return _fetch_smartrecruiters(company, with_content=with_content)
+    if company.ats == "workday":
+        return _fetch_workday(company, with_content=with_content)
+    if company.ats == "teamtailor":
+        return _fetch_teamtailor(company)
+    if company.ats == "personio":
+        return _fetch_personio(company)
+    return _fetch_json_board(company, with_content=with_content)
+
+
+def _fetch_personio(company: CompanyEntry) -> list[_Job] | None:
+    root = fetch_xml(
+        f"https://{company.slug}.jobs.personio.de/xml",
+        source_name=f"{NAME} ({company.name})",
+        logger=logger,
+        params={"language": "en"},
+    )
+    return None if root is None else _personio_jobs(company, root)
+
+
+def _fetch_json_board(company: CompanyEntry, *, with_content: bool) -> list[_Job] | None:
+    """The ATSs whose whole board is one keyless JSON request."""
     if company.ats == "greenhouse":
         # EU-region boards (job-boards.eu.greenhouse.io) are assumed to mirror the global
         # API under the `eu.` subdomain; not verified live at implementation time.
@@ -350,6 +737,9 @@ def _fetch_company(company: CompanyEntry, *, with_content: bool = True) -> list[
         host = "api.eu.lever.co" if company.region == "eu" else "api.lever.co"
         url = f"https://{host}/v0/postings/{company.slug}"
         params = {"mode": "json"}
+    elif company.ats == "workable":
+        url = f"https://apply.workable.com/api/v1/widget/accounts/{company.slug}"
+        params = {"details": "true"} if with_content else {}
     elif company.ats == "ashby":
         url = f"https://api.ashbyhq.com/posting-api/job-board/{company.slug}"
         params = {}
@@ -367,6 +757,7 @@ def _fetch_company(company: CompanyEntry, *, with_content: bool = True) -> list[
         "lever": _lever_jobs,
         "ashby": _ashby_jobs,
         "recruitee": _recruitee_jobs,
+        "workable": _workable_jobs,
     }
     jobs = adapters[company.ats](company, payload)
     if jobs is None:

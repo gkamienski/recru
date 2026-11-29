@@ -19,7 +19,9 @@ from app.config import get_settings
 from app.db.default_profile import apply_default_profile
 from app.db.salary_backfill import backfill_salary_estimates
 from app.db.session import get_engine, get_sessionmaker
+from app.scheduler.background_jobs import apply_saved_switches
 from app.scheduler.lifecycle import (
+    register_company_discovery_job,
     register_detail_retry_job,
     register_jobs,
     register_proxy_pool_topup_job,
@@ -57,11 +59,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     register_proxy_pool_topup_job(
         scheduler, interval_seconds=settings.proxy_pool_topup_interval_seconds
     )
+    discovery_registered = register_company_discovery_job(
+        scheduler, interval_seconds=settings.company_discovery_interval_seconds
+    )
+    async with sessionmaker() as session:
+        paused_jobs = await apply_saved_switches(scheduler, session)
+    if paused_jobs:
+        logger.info("background job(s) switched off in the Jobs tab: %s", ", ".join(paused_jobs))
     scheduler.start()
     logger.info(
         "scheduler started with %d source job(s) + 1 backlog scoring job + 1 detail retry job "
-        "+ 1 proxy pool top-up job",
+        "+ 1 proxy pool top-up job + %d company discovery job",
         job_count,
+        int(discovery_registered),
     )
     app.state.scheduler = scheduler
 

@@ -19,8 +19,8 @@ so the test suite never reads it). Each entry:
 | Field     | Required | Meaning |
 |-----------|----------|---------|
 | `name`    | yes      | Company name stored on every offer |
-| `ats`     | yes      | `greenhouse`, `lever`, `ashby`, `recruitee` or `personio` |
-| `slug`    | yes      | Board id: `boards.greenhouse.io/<slug>`, `jobs.lever.co/<slug>`, `jobs.ashbyhq.com/<slug>`, `<slug>.recruitee.com`, `<slug>.jobs.personio.de` |
+| `ats`     | yes      | `greenhouse`, `lever`, `ashby`, `recruitee`, `personio`, `smartrecruiters`, `workable`, `teamtailor` or `workday` |
+| `slug`    | yes      | Board id: `boards.greenhouse.io/<slug>`, `jobs.lever.co/<slug>`, `jobs.ashbyhq.com/<slug>`, `<slug>.recruitee.com`, `<slug>.jobs.personio.de`, `jobs.smartrecruiters.com/<slug>`, `apply.workable.com/<slug>`, `<slug>.teamtailor.com`; Workday: `<tenant>.<wdN>/<site>` from `https://<tenant>.<wdN>.myworkdayjobs.com/<site>` |
 | `country` | no       | ISO 3166-1 alpha-2 home country, used only when a job's own location is empty or just "Remote" |
 | `region`  | no       | `eu` for companies on Lever's EU instance (`api.eu.lever.co`) |
 
@@ -37,8 +37,22 @@ next fetch without a restart.
 | Recruitee  | `{slug}.recruitee.com/api/offers/` | ISO `country_code`; `published_at` is `YYYY-MM-DD HH:MM:SS UTC`, not ISO |
 | Personio   | `{slug}.jobs.personio.de/xml?language=en` | XML, office city only |
 
-SmartRecruiters and Workable were left out: their endpoints could not be verified at
-implementation time. Greenhouse's EU instance (`job-boards.eu.greenhouse.io`) is assumed to
+Added 2026-11-29 (all verified live that day):
+
+| ATS        | Endpoint | Location data |
+|------------|----------|---------------|
+| SmartRecruiters | `api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100&offset=N`, details at `.../postings/{id}` | ISO `location.country` + `fullLocation`; listing has no description. An unknown slug answers 200 with 0 jobs |
+| Workable   | `apply.workable.com/api/v1/widget/accounts/{slug}?details=true` | `locations[].countryCode` + city/country names; `telecommuting` = remote |
+| Teamtailor | `{slug}.teamtailor.com/jobs.rss`, paged with `?offset=N` | RSS; `tt:locations` city/country names, `remoteStatus` (`none`/`hybrid`/`fully`) |
+| Workday    | `POST {tenant}.{wdN}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs` (`limit` ≤ 20, `offset`), details at `GET .../wday/cxs/{tenant}/{site}{externalPath}` | Listing: `locationsText` ("3 Locations" for multi-location jobs) and the location segment of `externalPath`; details add `jobRequisitionLocation.country.alpha2Code`. `postedOn` is relative ("Posted 3 Days Ago") and localized, so requests send `Accept-Language: en-US`; `total` is only reliable on the first page |
+
+SmartRecruiters and Workday need one request per job for its description. Those are made
+only for jobs that pass the region filter, at most `MAX_DETAIL_FETCHES` (150) per company per
+run; the rest are ingested without a description, and a failed detail request never drops the
+job. Paged listings are capped (SmartRecruiters 2,000 jobs, Teamtailor 30 pages, Workday
+1,000 jobs) so one huge employer cannot stall the run.
+
+Greenhouse's EU instance (`job-boards.eu.greenhouse.io`) is assumed to
 serve the same API at `boards-api.eu.greenhouse.io` (`region: eu`); that host could not be
 checked live either.
 
@@ -67,7 +81,7 @@ text to keep matcher prompts short. Salary, seniority and contract type are not 
 ## Discovering companies
 
 `make discover-companies` (`app/connectors/discover_companies.py`, run inside the `api`
-container) builds the list in bulk instead of by hand:
+container; pass options with `ARGS="..."`) builds the list in bulk instead of by hand:
 
 1. Downloads the LastRound AI "ATS Company Directory" (CC BY 4.0, ~10k Greenhouse/Lever/Ashby
    boards; `--csv-path` for a local copy).
@@ -75,10 +89,38 @@ container) builds the list in bulk instead of by hand:
    descriptions) and counts jobs in the target region whose title, department or team mentions
    a search term (default: the profile's starred skills, else `C#`/`.NET`). Lever and
    Greenhouse boards that fail on the global host are retried on the EU host.
-3. Appends the best companies (most matching jobs first, `--max` default 500, `--min-jobs`
+   `--match-descriptions` also searches job descriptions (full payloads and the per-job
+   detail requests above, so noticeably slower).
+3. Guesses each company's home country (the most common target country among its jobs'
+   locations), saves it as `country` and also counts its location-less ("Remote") jobs,
+   which the connector keeps through the same fallback.
+4. Appends the best companies (most matching jobs first, `--max` default 500, `--min-jobs`
    default 1) to the list, keeping existing entries and writing `companies.json.bak`.
 
 `--dry-run` prints the result without writing; `--limit-boards N` checks only the first N.
-Title-only matching misses jobs that mention C# only in the description; it is meant as a
-high-precision first pass. Added entries carry no `country`, so their "Remote"-only jobs are
-dropped by the region filter.
+Without `--match-descriptions`, matching is title/department/team only, which misses jobs
+that mention C# only in the description. Directory rows for SmartRecruiters, Workable and
+Teamtailor are used when present; Workday rows only when the slug is `<tenant>.<wdN>/<site>`,
+since a bare tenant name cannot be fetched.
+
+### Scheduled discovery and the Jobs tab
+
+The API also runs discovery on its own as the `company:discovery` scheduler job
+(`run_company_discovery_job` in `app/scheduler/service.py`): every
+`COMPANY_DISCOVERY_INTERVAL_SECONDS` (default 7200 = 2 hours, `<= 0` disables it), first run
+one interval after startup. Each run downloads the directory, checks every board against the
+profile's starred skills and appends at most `COMPANY_DISCOVERY_MAX_NEW` (default 100) new
+companies to `companies.json`; `COMPANY_DISCOVERY_MATCH_DESCRIPTIONS=true` turns on
+description matching. It runs in the scheduler's thread pool (10-30 minutes of blocking
+HTTP), `max_instances=1` so passes never overlap, and the file is written via a temp file and
+rename so the connector never reads a half-written list. Per-board 404/403 log lines from
+discovery threads (`company-discovery-*`) are filtered out of the api logs. It does nothing
+while `COMPANY_CAREERS_PATH` is empty.
+
+The frontend's **Jobs** tab (`/jobs`, `frontend/src/pages/JobsPage.tsx`) lists the scheduler's
+background jobs (company discovery, backlog scoring, blocked-detail retry, proxy pool top-up)
+with their schedule, next run and last run, and turns each on or off or starts it once
+("Run now"). API: `GET /scheduler/jobs`, `PUT /scheduler/jobs/{job_id}/enabled`,
+`POST /scheduler/jobs/{job_id}/run`. The on/off switch is stored in the `background_jobs`
+table and re-applied at startup (`app/scheduler/background_jobs.py`); company discovery also
+stores its last start, end, status and summary there.

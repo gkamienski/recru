@@ -401,6 +401,22 @@ describe('OfferTable', () => {
     expect(row.className).not.toContain('card-accent');
   });
 
+  it('outlines a row in red when its score found any red flag', () => {
+    renderTable([makeOffer({ score_percent: 60, red_flags_percent: 40 })]);
+
+    const row = screen.getAllByRole('row')[1];
+    expect(row.className).toContain('row-red-flag');
+    expect(row).toHaveAttribute('title', 'Red flags: 40%');
+  });
+
+  it.each([0, null, undefined])('does not outline a row with red_flags_percent %s', (value) => {
+    renderTable([makeOffer({ score_percent: 60, red_flags_percent: value })]);
+
+    const row = screen.getAllByRole('row')[1];
+    expect(row.className).not.toContain('row-red-flag');
+    expect(row).not.toHaveAttribute('title');
+  });
+
   it('does not highlight a high-scoring offer with no canonical_url', () => {
     mockScoreAlertPrefs(80);
     renderTable([makeOffer({ score_percent: 95, canonical_url: null, title: 'No Link Offer' })]);

@@ -29,6 +29,36 @@ class BlockedFetchError(Exception):
         self.status_code = status_code
 
 
+def _send(
+    url: str,
+    *,
+    params: dict[str, Any] | None,
+    json_body: Any | None,
+    timeout: float,
+    headers: dict[str, str],
+    follow_redirects: bool,
+    proxy: str | None,
+) -> httpx.Response:
+    if json_body is None:
+        return httpx.get(
+            url,
+            params=params,
+            timeout=timeout,
+            headers=headers,
+            follow_redirects=follow_redirects,
+            proxy=proxy,
+        )
+    return httpx.post(
+        url,
+        params=params,
+        json=json_body,
+        timeout=timeout,
+        headers=headers,
+        follow_redirects=follow_redirects,
+        proxy=proxy,
+    )
+
+
 def _get(
     url: str,
     *,
@@ -40,7 +70,10 @@ def _get(
     follow_redirects: bool = False,
     error_noun: str = "offers",
     log_params: bool = True,
+    json_body: Any | None = None,
 ) -> httpx.Response | None:
+    """GET `url`, or POST `json_body` as JSON when it is given (Workday's job search is a
+    POST-only endpoint)."""
     last_status_code: int | None = None
     for attempt in range(1, _MAX_PROXY_ATTEMPTS + 1):
         proxy: str | None = None  # None = direct connection
@@ -50,9 +83,10 @@ def _get(
                 continue
 
         try:
-            response = httpx.get(
+            response = _send(
                 url,
                 params=params,
+                json_body=json_body,
                 timeout=timeout,
                 headers={**_fingerprints.get_headers(), **(headers or {})},
                 follow_redirects=follow_redirects,
@@ -119,6 +153,7 @@ def fetch_json(
     params: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
     timeout: float = 10.0,
+    json_body: Any | None = None,
 ) -> Any | None:
     response = _get(
         url,
@@ -128,6 +163,7 @@ def fetch_json(
         headers=headers,
         timeout=timeout,
         error_noun="offers",
+        json_body=json_body,
     )
     if response is None:
         return None

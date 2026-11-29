@@ -173,6 +173,22 @@ def code_is_target(code: str | None) -> bool:
     return (normalized if normalized != "UK" else "GB") in TARGET_COUNTRY_CODES
 
 
+_COUNTRY_CODE_PATTERNS = list(zip(_compile(_COUNTRY_NAMES), _COUNTRY_NAMES.values(), strict=True))
+_CITY_CODE_PATTERNS = list(zip(_compile(_CITIES), _CITIES.values(), strict=True))
+
+
+def target_country_code(texts: Iterable[str | None]) -> str | None:
+    """The ISO code of the first target country (by name, then by city) named in free text,
+    or None. Used to guess a company's home country from where its jobs are."""
+    normalized_texts = [_normalize(text) for text in texts if text and text.strip()]
+    for patterns in (_COUNTRY_CODE_PATTERNS, _CITY_CODE_PATTERNS):
+        for text in normalized_texts:
+            for pattern, code in patterns:
+                if pattern.search(text):
+                    return code
+    return None
+
+
 def location_in_target(
     texts: Iterable[str | None], codes: Iterable[str | None] = ()
 ) -> bool | None:

@@ -13,6 +13,7 @@ def test_models_register_all_v1_tables() -> None:
         "scheduler_runs",
         "ingestion_failures",
         "scoring_failures",
+        "background_jobs",
     }
 
 

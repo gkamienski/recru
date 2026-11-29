@@ -106,6 +106,13 @@
     border-color: var(--color-accent);
   }
 
+  /* Offer whose latest match score found any red flag (red_flags dimension above 0). An
+     outline, not a border, so it shows on a table row and does not shift the layout. */
+  .row-red-flag {
+    outline: 2px solid var(--color-danger);
+    outline-offset: -2px;
+  }
+
   .input {
     background-color: var(--color-surface);
     border: 1px solid var(--color-border);

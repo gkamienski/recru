@@ -197,6 +197,25 @@ describe('useOffers', () => {
     expect(result.current.offers).toEqual([patched]);
   });
 
+  it('keeps the score and red flags when a patch response omits them', async () => {
+    const offer = makeOffer({ id: 1, score_percent: 64, red_flags_percent: 30 });
+    fetchOffersMock.mockResolvedValue({ items: [offer], total: 1 });
+
+    const { result } = renderHook(() => useOffers({}, SORT, PAGE));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => {
+      result.current.updateOffer({
+        ...offer,
+        applied: true,
+        score_percent: null,
+        red_flags_percent: null,
+      });
+    });
+
+    expect(result.current.offers).toEqual([{ ...offer, applied: true }]);
+  });
+
   it('removes an offer from state when hidden while showHidden is false', async () => {
     const offer = makeOffer({ id: 1, hide: false });
     fetchOffersMock.mockResolvedValue({ items: [offer], total: 1 });

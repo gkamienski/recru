@@ -50,6 +50,23 @@ function formatPostedDate(postedAt: string | null): string {
   return new Date(postedAt).toLocaleDateString();
 }
 
+function hasRedFlags(offer: OfferSummary): boolean {
+  return offer.red_flags_percent != null && offer.red_flags_percent > 0;
+}
+
+function redFlagTitle(offer: OfferSummary): string | undefined {
+  return hasRedFlags(offer) ? `Red flags: ${offer.red_flags_percent}%` : undefined;
+}
+
+function rowClassName(offer: OfferSummary, minScorePercent: number): string {
+  const classes = [
+    'border-b border-[var(--color-border)] last:border-0 hover:bg-[var(--color-surface-hover)]',
+  ];
+  if (isHighlighted(offer, minScorePercent)) classes.push('card-accent');
+  if (hasRedFlags(offer)) classes.push('row-red-flag');
+  return classes.join(' ');
+}
+
 function isHighlighted(offer: OfferSummary, minScorePercent: number): boolean {
   return (
     offer.canonical_url != null &&
@@ -179,9 +196,8 @@ export function OfferTable({
             {offers.map((offer) => (
               <tr
                 key={offer.id}
-                className={`border-b border-[var(--color-border)] last:border-0 hover:bg-[var(--color-surface-hover)] ${
-                  isHighlighted(offer, minScorePercent) ? 'card-accent' : ''
-                }`}
+                className={rowClassName(offer, minScorePercent)}
+                title={redFlagTitle(offer)}
               >
                 <td className="px-4 py-3">
                   {offer.canonical_url ? (

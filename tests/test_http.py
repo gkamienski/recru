@@ -321,3 +321,30 @@ def test_fetch_json_connects_directly_when_proxy_pool_disabled(
 
     assert result == {"ok": True}
     assert captured["proxy"] is None
+
+
+def test_fetch_json_posts_json_body_when_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+
+    def _post(url: str, **kwargs: Any) -> _FakeResponse:
+        seen.update(url=url, **kwargs)
+        return _FakeResponse(json_data={"ok": True})
+
+    def _get(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("GET must not be used when a JSON body is given")
+
+    monkeypatch.setattr(httpx, "post", _post)
+    monkeypatch.setattr(httpx, "get", _get)
+
+    result = fetch_json(
+        "https://example.com/search",
+        source_name="Example",
+        logger=_LOGGER,
+        json_body={"limit": 20},
+        headers={"Accept-Language": "en-US"},
+    )
+
+    assert result == {"ok": True}
+    assert seen["json"] == {"limit": 20}
+    assert seen["headers"]["Accept-Language"] == "en-US"
+    assert seen["headers"]["User-Agent"] == TEST_USER_AGENT

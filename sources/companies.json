@@ -1,5 +1,6 @@
 {
   "_readme": "Companies whose public ATS career boards the 'company_careers' connector reads. ats: greenhouse | lever | ashby | recruitee | personio. slug: the company's board id (boards.greenhouse.io/<slug>, jobs.lever.co/<slug>, jobs.ashbyhq.com/<slug>, <slug>.recruitee.com, <slug>.jobs.personio.de). country: ISO code used only when a job's own location is empty or just 'Remote'. region: 'eu' for Lever's EU instance. Every entry below was checked live on 2026-11-25.",
+  "_attribution": "Companies added by app.connectors.discover_companies come from the LastRound AI 'ATS Company Directory' (datahub.io/lastroundai-hiring-data), licensed CC BY 4.0.",
   "companies": [
     {
       "name": "N26",
@@ -131,6 +132,196 @@
       "ats": "personio",
       "slug": "personio",
       "country": "DE"
+    },
+    {
+      "name": "Jobgether",
+      "ats": "lever",
+      "slug": "jobgether"
+    },
+    {
+      "name": "MARGO",
+      "ats": "lever",
+      "slug": "margo-group"
+    },
+    {
+      "name": "Betsson Group",
+      "ats": "greenhouse",
+      "slug": "betsson"
+    },
+    {
+      "name": "Veepee",
+      "ats": "lever",
+      "slug": "veepee"
+    },
+    {
+      "name": "Trainline",
+      "ats": "ashby",
+      "slug": "trainline"
+    },
+    {
+      "name": "xdesign",
+      "ats": "greenhouse",
+      "slug": "xdesign"
+    },
+    {
+      "name": "Alarm.com",
+      "ats": "greenhouse",
+      "slug": "alarmcom"
+    },
+    {
+      "name": "Qube Research & Technologies",
+      "ats": "greenhouse",
+      "slug": "quberesearchandtechnologies"
+    },
+    {
+      "name": "nord-security",
+      "ats": "ashby",
+      "slug": "nord-security"
+    },
+    {
+      "name": "Veeam Software",
+      "ats": "greenhouse",
+      "slug": "veeamsoftware"
+    },
+    {
+      "name": "ripple",
+      "ats": "greenhouse",
+      "slug": "ripple"
+    },
+    {
+      "name": "Betty",
+      "ats": "greenhouse",
+      "slug": "bettyjobboard"
+    },
+    {
+      "name": "ivalua",
+      "ats": "greenhouse",
+      "slug": "ivalua"
+    },
+    {
+      "name": "suvoda",
+      "ats": "greenhouse",
+      "slug": "suvoda"
+    },
+    {
+      "name": "LastPass",
+      "ats": "greenhouse",
+      "slug": "lastpass"
+    },
+    {
+      "name": "Capco",
+      "ats": "greenhouse",
+      "slug": "capco"
+    },
+    {
+      "name": "DEPT®",
+      "ats": "greenhouse",
+      "slug": "dept"
+    },
+    {
+      "name": "xebiacee",
+      "ats": "greenhouse",
+      "slug": "xebiacee"
+    },
+    {
+      "name": "ubiquiti",
+      "ats": "greenhouse",
+      "slug": "ubiquiti"
+    },
+    {
+      "name": "SFEIR",
+      "ats": "lever",
+      "slug": "sfeir"
+    },
+    {
+      "name": "Man Group",
+      "ats": "greenhouse",
+      "slug": "mangroup"
+    },
+    {
+      "name": "ION Group",
+      "ats": "lever",
+      "slug": "ion"
+    },
+    {
+      "name": "Zopa",
+      "ats": "lever",
+      "slug": "zopa"
+    },
+    {
+      "name": "VO2 Group",
+      "ats": "lever",
+      "slug": "vo2-group"
+    },
+    {
+      "name": "Everfield",
+      "ats": "ashby",
+      "slug": "everfield"
+    },
+    {
+      "name": "Apaleo",
+      "ats": "greenhouse",
+      "slug": "apaleo"
+    },
+    {
+      "name": "Exadel Inc (Website)",
+      "ats": "greenhouse",
+      "slug": "exadelinc"
+    },
+    {
+      "name": "Esri",
+      "ats": "greenhouse",
+      "slug": "esri"
+    },
+    {
+      "name": "HyperHug",
+      "ats": "ashby",
+      "slug": "hyperhug"
+    },
+    {
+      "name": "Auctane",
+      "ats": "greenhouse",
+      "slug": "auctane"
+    },
+    {
+      "name": "KLARSTEIN",
+      "ats": "greenhouse",
+      "slug": "berlinbrands"
+    },
+    {
+      "name": "Kinship",
+      "ats": "ashby",
+      "slug": "kinship"
+    },
+    {
+      "name": "Eleks",
+      "ats": "lever",
+      "slug": "eleks"
+    },
+    {
+      "name": "TRG Screen",
+      "ats": "greenhouse",
+      "slug": "trgscreen"
+    },
+    {
+      "name": "M-KOPA",
+      "ats": "ashby",
+      "slug": "m-kopa"
+    },
+    {
+      "name": "Metasite Business Solutions",
+      "ats": "lever",
+      "slug": "metasite"
+    },
+    {
+      "name": "Capital Markets Gateway",
+      "ats": "lever",
+      "slug": "cmgx"
+    },
+    {
+      "name": "Vendavo",
+      "ats": "lever",
+      "slug": "vendavo"
     }
   ]
 }

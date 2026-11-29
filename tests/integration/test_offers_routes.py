@@ -579,6 +579,67 @@ async def test_list_offers_includes_active_profile_score_percent_inline(
 
 @pytest.mark.integration
 @pytest.mark.asyncio
+async def test_list_offers_includes_red_flags_percent_of_latest_score(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await _deactivate_all_profiles(db_session)
+    connector = f"red-flags-{uuid4()}"
+    source_id = await _create_source(db_session, connector=connector)
+    flagged = await _create_offer(db_session, source_id)
+    clean = await _create_offer(db_session, source_id)
+    no_dimension = await _create_offer(db_session, source_id)
+    unscored = await _create_offer(db_session, source_id)
+    profile = Profile(name=f"profile-{uuid4()}", is_active=True, data={})
+    db_session.add(profile)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            # An older clean score must not hide the newer flagged one.
+            MatchScore(
+                offer_id=flagged,
+                profile_id=profile.id,
+                engine="langchain",
+                score_percent=70,
+                dimensions={"red_flags": 0.0},
+                created_at=datetime(2026, 6, 1, tzinfo=UTC),
+            ),
+            MatchScore(
+                offer_id=flagged,
+                profile_id=profile.id,
+                engine="langchain",
+                score_percent=60,
+                dimensions={"skill_match": 0.9, "red_flags": 0.4},
+                created_at=datetime(2026, 6, 2, tzinfo=UTC),
+            ),
+            MatchScore(
+                offer_id=clean,
+                profile_id=profile.id,
+                engine="langchain",
+                score_percent=80,
+                dimensions={"red_flags": 0.0},
+            ),
+            MatchScore(
+                offer_id=no_dimension,
+                profile_id=profile.id,
+                engine="langchain",
+                score_percent=50,
+                dimensions={},
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    try:
+        response = await client.get("/offers", params={"source": connector})
+
+        by_id = {entry["id"]: entry["red_flags_percent"] for entry in response.json()["items"]}
+        assert by_id == {flagged: 40, clean: 0, no_dimension: None, unscored: None}
+    finally:
+        await _delete_sources_with_offers(db_session, [source_id])
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
 async def test_list_offers_inline_score_percent_uses_most_recent_score_for_active_profile(
     client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:

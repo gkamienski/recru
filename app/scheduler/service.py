@@ -2,6 +2,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -9,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.connectors import discover_companies
 from app.connectors.proxy_pool import get_shared_proxy_pool
 from app.db.models import SchedulerRun, Source
 from app.db.session import get_engine, get_sessionmaker
@@ -16,6 +18,7 @@ from app.dlq import retry as dlq_retry
 from app.ingestion.lifecycle import record_run_fetch_failure, run_with_lifecycle
 from app.ingestion.registry import CONNECTOR_REGISTRY, resolve_source_by_connector
 from app.ingestion.types import IngestionResult
+from app.scheduler.background_jobs import tracked_sync_run
 from app.scheduler.runs import finish_run_error, finish_run_ok, start_run
 from app.scoring import batch
 from app.scoring.events import publish_score
@@ -230,6 +233,53 @@ def run_proxy_pool_topup_job() -> int:
     admitted = pool.top_up(logger, max_attempts=settings.proxy_pool_target_size * 4)
     logger.info("scheduled proxy pool top-up: admitted=%d pool_size=%d", admitted, pool.size())
     return admitted
+
+
+def run_company_discovery_job() -> int:
+    """One tick of the company discovery job: download the public ATS directory, check every
+    board for jobs matching the profile's starred skills, and append the best new companies
+    to the company careers list, which the `company_careers` connector re-reads on its next
+    run. A plain sync function like `run_proxy_pool_topup_job`, for the same reason: a full
+    pass makes ~10k blocking HTTP requests (10-30 minutes), so it must run in the scheduler's
+    thread pool, never on the API's event loop. Returns the number of companies added.
+    """
+    settings = get_settings()
+    if not settings.company_careers_path:
+        logger.info("scheduled company discovery skipped: COMPANY_CAREERS_PATH is not set")
+        return 0
+    terms = discover_companies.default_terms()
+
+    def _discover() -> discover_companies.DiscoverySummary:
+        text = discover_companies.download_directory()
+        return discover_companies.run_discovery(
+            text,
+            Path(settings.company_careers_path),
+            terms=terms,
+            max_new=settings.company_discovery_max_new,
+            descriptions=settings.company_discovery_match_descriptions,
+        )
+
+    try:
+        summary = tracked_sync_run(
+            "company:discovery",
+            _discover,
+            lambda s: (
+                f"Added {len(s.added)} new companies ({len(s.found)} of {s.boards_checked} "
+                f"boards had matching jobs; list now {s.existing + len(s.added)})"
+            ),
+        )
+    except Exception:
+        logger.exception("scheduled company discovery failed")
+        raise
+    logger.info(
+        "scheduled company discovery: boards=%d matching=%d added=%d (list now %d) terms=%s",
+        summary.boards_checked,
+        len(summary.found),
+        len(summary.added),
+        summary.existing + len(summary.added),
+        terms,
+    )
+    return len(summary.added)
 
 
 async def set_source_interval(session: AsyncSession, connector: str, seconds: int) -> Source:

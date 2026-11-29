@@ -169,6 +169,29 @@ class SchedulerRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class BackgroundJob(Base):
+    """Persisted on/off switch (and last outcome) of a scheduler background job such as
+    `company:discovery`, so the Jobs tab's choice survives an API restart. A job with no row
+    is enabled."""
+
+    __tablename__ = "background_jobs"
+
+    job_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    last_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    last_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
 class DeadLetterMixin:
     """Common columns for a pipeline failure table.
 

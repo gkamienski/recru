@@ -33,7 +33,10 @@ _NO_ACTIVE_PROFILE_ID = -1
 
 
 def _offer_summary(
-    offer: OfferModel, source: str, score_percent: int | None = None
+    offer: OfferModel,
+    source: str,
+    score_percent: int | None = None,
+    dimensions: dict[str, Any] | None = None,
 ) -> OfferSummary:
     # `source` is the connector key (falling back to the Source name), which is what
     # `offer_is_expired` needs to tell snapshot sources from job boards.
@@ -65,7 +68,16 @@ def _offer_summary(
         closed_at=offer.closed_at,
         expired=offer_is_expired(offer, source),
         score_percent=score_percent,
+        red_flags_percent=_red_flags_percent(dimensions),
     )
+
+
+def _red_flags_percent(dimensions: dict[str, Any] | None) -> int | None:
+    """The score's red_flags dimension (stored as 0.0-1.0) as a whole percent, or None."""
+    value = (dimensions or {}).get("red_flags")
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return max(0, min(100, round(value * 100)))
 
 
 def _offer_detail(offer: OfferModel, source: str, score_percent: int | None = None) -> OfferDetail:
@@ -186,6 +198,7 @@ async def list_offers(
         select(
             MatchScoreModel.offer_id,
             MatchScoreModel.score_percent,
+            MatchScoreModel.dimensions,
             func.row_number()
             .over(
                 partition_by=MatchScoreModel.offer_id,
@@ -197,13 +210,19 @@ async def list_offers(
         .subquery()
     )
     latest_score = (
-        select(ranked_scores.c.offer_id, ranked_scores.c.score_percent)
+        select(ranked_scores.c.offer_id, ranked_scores.c.score_percent, ranked_scores.c.dimensions)
         .where(ranked_scores.c.rn == 1)
         .subquery()
     )
 
     stmt = (
-        select(OfferModel, Source.connector, Source.name, latest_score.c.score_percent)
+        select(
+            OfferModel,
+            Source.connector,
+            Source.name,
+            latest_score.c.score_percent,
+            latest_score.c.dimensions,
+        )
         .join(Source, OfferModel.source_id == Source.id)
         .outerjoin(latest_score, latest_score.c.offer_id == OfferModel.id)
     )
@@ -266,8 +285,8 @@ async def list_offers(
 
     rows = (await session.execute(page_stmt)).all()
     items = [
-        _offer_summary(offer, connector or name, offer_score_percent)
-        for offer, connector, name, offer_score_percent in rows
+        _offer_summary(offer, connector or name, offer_score_percent, dimensions)
+        for offer, connector, name, offer_score_percent, dimensions in rows
     ]
     return OfferListResponse(items=items, total=total)
 

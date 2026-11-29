@@ -1,5 +1,10 @@
 import pytest
-from app.connectors.europe import TARGET_COUNTRY_CODES, code_is_target, location_in_target
+from app.connectors.europe import (
+    TARGET_COUNTRY_CODES,
+    code_is_target,
+    location_in_target,
+    target_country_code,
+)
 
 
 @pytest.mark.parametrize(
@@ -44,3 +49,18 @@ def test_target_set_is_eu27_plus_switzerland_norway_uk() -> None:
 )
 def test_code_is_target(code: str | None, expected: bool) -> None:
     assert code_is_target(code) is expected
+
+
+@pytest.mark.parametrize(
+    ("texts", "expected"),
+    [
+        (["Kraków, Poland"], "PL"),
+        (["Wrocław"], "PL"),
+        (["Remote"], None),
+        (["New York, NY"], None),
+        ([None, "Berlin, Remote"], "DE"),
+        (["Paris, France", "Germany"], "FR"),
+    ],
+)
+def test_target_country_code(texts: list[str | None], expected: str | None) -> None:
+    assert target_country_code(texts) == expected

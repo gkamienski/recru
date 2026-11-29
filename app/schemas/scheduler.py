@@ -4,6 +4,28 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+class BackgroundJobStatus(BaseModel):
+    job_id: str
+    label: str
+    description: str
+    enabled: bool
+    interval_seconds: int | None
+    next_run_at: datetime | None
+    running: bool
+    last_started_at: datetime | None
+    last_finished_at: datetime | None
+    last_status: str | None
+    last_message: str | None
+
+
+class BackgroundJobsResponse(BaseModel):
+    jobs: list[BackgroundJobStatus]
+
+
+class BackgroundJobEnabledRequest(BaseModel):
+    enabled: bool
+
+
 class ManualRunResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

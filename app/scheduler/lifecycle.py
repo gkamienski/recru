@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.models import Source
 from app.scheduler.runs import build_source_status, get_latest_run_by_source
 from app.scheduler.service import (
+    run_company_discovery_job,
     run_detail_retry_job,
     run_proxy_pool_topup_job,
     run_scoring_job,
@@ -19,6 +20,7 @@ from app.schemas.scheduler import SourceStatus
 SCORING_JOB_ID = "scoring:backlog"
 DETAIL_RETRY_JOB_ID = "dlq:retry_403"
 PROXY_POOL_TOPUP_JOB_ID = "proxy_pool:topup"
+COMPANY_DISCOVERY_JOB_ID = "company:discovery"
 
 
 def build_job_id(connector: str) -> str:
@@ -109,6 +111,26 @@ def register_proxy_pool_topup_job(scheduler: AsyncIOScheduler, *, interval_secon
         max_instances=1,
         coalesce=True,
     )
+
+
+def register_company_discovery_job(scheduler: AsyncIOScheduler, *, interval_seconds: int) -> bool:
+    """Register the periodic company discovery job (see `run_company_discovery_job`); a
+    plain sync function, so it runs in the thread pool like `proxy_pool:topup`.
+    `max_instances=1` + `coalesce=True` keep a slow pass from overlapping the next. The first
+    run is one interval after startup, not at startup, so restarting the API does not kick
+    off a 10-30 minute crawl each time. Returns False (nothing registered) when disabled.
+    """
+    if interval_seconds <= 0:
+        return False
+    scheduler.add_job(
+        run_company_discovery_job,
+        trigger=IntervalTrigger(seconds=interval_seconds),
+        id=COMPANY_DISCOVERY_JOB_ID,
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    return True
 
 
 async def register_jobs(

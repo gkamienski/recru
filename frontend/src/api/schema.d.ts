@@ -55,6 +55,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/scheduler/jobs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Background Jobs */
+    get: operations['background_jobs_scheduler_jobs_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/scheduler/jobs/{job_id}/enabled': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Update Background Job Enabled */
+    put: operations['update_background_job_enabled_scheduler_jobs__job_id__enabled_put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/scheduler/jobs/{job_id}/run': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run Background Job */
+    post: operations['run_background_job_scheduler_jobs__job_id__run_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/scheduler/run/{source}': {
     parameters: {
       query?: never;
@@ -458,6 +509,41 @@ export interface components {
       /** Enabled */
       enabled: boolean;
     };
+    /** BackgroundJobEnabledRequest */
+    BackgroundJobEnabledRequest: {
+      /** Enabled */
+      enabled: boolean;
+    };
+    /** BackgroundJobStatus */
+    BackgroundJobStatus: {
+      /** Job Id */
+      job_id: string;
+      /** Label */
+      label: string;
+      /** Description */
+      description: string;
+      /** Enabled */
+      enabled: boolean;
+      /** Interval Seconds */
+      interval_seconds: number | null;
+      /** Next Run At */
+      next_run_at: string | null;
+      /** Running */
+      running: boolean;
+      /** Last Started At */
+      last_started_at: string | null;
+      /** Last Finished At */
+      last_finished_at: string | null;
+      /** Last Status */
+      last_status: string | null;
+      /** Last Message */
+      last_message: string | null;
+    };
+    /** BackgroundJobsResponse */
+    BackgroundJobsResponse: {
+      /** Jobs */
+      jobs: components['schemas']['BackgroundJobStatus'][];
+    };
     /** BatchScoringResponse */
     BatchScoringResponse: {
       /** Scored */
@@ -743,6 +829,11 @@ export interface components {
        * @description Active profile's most recent match score (0-100) for this offer, if scored
        */
       score_percent?: number | null;
+      /**
+       * Red Flags Percent
+       * @description The red_flags dimension (0-100) of that same score; anything above 0 means the matcher found a red flag in the offer
+       */
+      red_flags_percent?: number | null;
       /** Description */
       description: string | null;
       /** Raw Payload */
@@ -848,6 +939,11 @@ export interface components {
        * @description Active profile's most recent match score (0-100) for this offer, if scored
        */
       score_percent?: number | null;
+      /**
+       * Red Flags Percent
+       * @description The red_flags dimension (0-100) of that same score; anything above 0 means the matcher found a red flag in the offer
+       */
+      red_flags_percent?: number | null;
     };
     /** PastRole */
     PastRole: {
@@ -1142,6 +1238,92 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ConnectorOption'][];
+        };
+      };
+    };
+  };
+  background_jobs_scheduler_jobs_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BackgroundJobsResponse'];
+        };
+      };
+    };
+  };
+  update_background_job_enabled_scheduler_jobs__job_id__enabled_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BackgroundJobEnabledRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BackgroundJobsResponse'];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  run_background_job_scheduler_jobs__job_id__run_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BackgroundJobsResponse'];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
         };
       };
     };

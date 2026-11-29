@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     # JSON list of companies whose ATS career boards the `company_careers` connector reads
     # (see app/connectors/company_careers.py). Empty = connector fetches nothing.
     company_careers_path: str = ""
+    # How often the scheduler re-runs company discovery (app/connectors/discover_companies.py)
+    # to add new companies to `company_careers_path`. <= 0 disables the job; it also does
+    # nothing while `company_careers_path` is empty (as in tests).
+    company_discovery_interval_seconds: int = 7200
+    # Most companies one scheduled discovery run may add, and whether it also matches the
+    # profile's skills in job descriptions (finds more companies, takes much longer).
+    company_discovery_max_new: int = 100
+    company_discovery_match_descriptions: bool = False
     # Job-board offers first posted more than this many days ago count as expired: hidden
     # from the offer list by default and never scored. <= 0 disables the age rule; the default
     # is off so tests with fixed historical dates are unaffected, and docker-compose.yml turns

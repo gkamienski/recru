@@ -172,7 +172,7 @@ def test_load_companies_skips_invalid_entries(tmp_path: Path) -> None:
         tmp_path,
         [
             {"name": "Good", "ats": "greenhouse", "slug": "good"},
-            {"name": "Bad ATS", "ats": "workday", "slug": "x"},
+            {"name": "Bad ATS", "ats": "taleo", "slug": "x"},
             {"name": "", "ats": "lever", "slug": "y"},
         ],
     )

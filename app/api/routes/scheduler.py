@@ -6,6 +6,12 @@ from app.api.deps import SessionDep
 from app.db.models import Source
 from app.ingestion.lifecycle import ConnectorDisabledError
 from app.ingestion.registry import SchedulerLookupError
+from app.scheduler.background_jobs import (
+    UnknownJobError,
+    list_jobs,
+    run_job_now,
+    set_job_enabled,
+)
 from app.scheduler.lifecycle import apply_auto_run_toggle, build_job_id
 from app.scheduler.runs import build_source_status, get_latest_run_by_source
 from app.scheduler.service import (
@@ -23,6 +29,8 @@ from app.scheduler.service import (
 )
 from app.schemas.scheduler import (
     AutoFetchUpdateRequest,
+    BackgroundJobEnabledRequest,
+    BackgroundJobsResponse,
     ConnectorEnabledUpdateRequest,
     FetchRangeUpdateRequest,
     FetchScopeUpdateRequest,
@@ -33,6 +41,35 @@ from app.schemas.scheduler import (
 )
 
 router = APIRouter()
+
+
+@router.get("/scheduler/jobs")
+async def background_jobs(request: Request, session: SessionDep) -> BackgroundJobsResponse:
+    return BackgroundJobsResponse(jobs=await list_jobs(request.app.state.scheduler, session))
+
+
+@router.put("/scheduler/jobs/{job_id}/enabled")
+async def update_background_job_enabled(
+    job_id: str, payload: BackgroundJobEnabledRequest, request: Request, session: SessionDep
+) -> BackgroundJobsResponse:
+    scheduler = request.app.state.scheduler
+    try:
+        await set_job_enabled(scheduler, session, job_id, payload.enabled)
+    except UnknownJobError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return BackgroundJobsResponse(jobs=await list_jobs(scheduler, session))
+
+
+@router.post("/scheduler/jobs/{job_id}/run")
+async def run_background_job(
+    job_id: str, request: Request, session: SessionDep
+) -> BackgroundJobsResponse:
+    scheduler = request.app.state.scheduler
+    try:
+        run_job_now(scheduler, job_id)
+    except UnknownJobError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return BackgroundJobsResponse(jobs=await list_jobs(scheduler, session))
 
 
 @router.post("/scheduler/run/{source}")

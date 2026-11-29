@@ -37,16 +37,8 @@ export function useOffers(
   const [error, setError] = useState<string | null>(null);
   const isFirstRun = useRef(true);
 
-  const {
-    source,
-    remote,
-    seniority,
-    minSalary,
-    minScore,
-    showApplied,
-    showHidden,
-    showExpired,
-  } = filters;
+  const { source, remote, seniority, minSalary, minScore, showApplied, showHidden, showExpired } =
+    filters;
   const { orderBy, order } = sort;
   const { limit, offset } = page;
 
@@ -157,7 +149,17 @@ export function useOffers(
         if (!showHidden && updated.hide) {
           return current.filter((offer) => offer.id !== updated.id);
         }
-        return current.map((offer) => (offer.id === updated.id ? updated : offer));
+        // PATCH /offers/{id} answers without the score fields (they come from the list
+        // query's join), so keep the row's score and red flags instead of blanking them.
+        return current.map((offer) =>
+          offer.id === updated.id
+            ? {
+                ...updated,
+                score_percent: updated.score_percent ?? offer.score_percent,
+                red_flags_percent: updated.red_flags_percent ?? offer.red_flags_percent,
+              }
+            : offer,
+        );
       });
     },
     [showHidden],

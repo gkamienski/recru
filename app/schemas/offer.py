@@ -85,6 +85,15 @@ class OfferSummary(BaseModel):
         le=100,
         description="Active profile's most recent match score (0-100) for this offer, if scored",
     )
+    red_flags_percent: int | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        description=(
+            "The red_flags dimension (0-100) of that same score; anything above 0 means the "
+            "matcher found a red flag in the offer"
+        ),
+    )
 
 
 class OfferDetail(OfferSummary):
