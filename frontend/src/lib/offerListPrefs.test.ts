@@ -9,9 +9,9 @@ beforeEach(() => {
 });
 
 describe('loadOfferListPrefs', () => {
-  it('returns defaults (not-applied-only, empty filters) when nothing is stored', () => {
+  it('returns defaults (recently applied left out, empty filters) when nothing is stored', () => {
     expect(loadOfferListPrefs()).toEqual(defaultOfferListPrefs());
-    expect(loadOfferListPrefs().filters.showApplied).toBe(false);
+    expect(loadOfferListPrefs().filters.appliedView).toBe('fresh');
   });
 
   it('falls back to defaults on malformed stored JSON', () => {
@@ -50,7 +50,7 @@ describe('loadOfferListPrefs', () => {
 describe('saveOfferListPrefs', () => {
   it('round-trips exactly what was saved', () => {
     const prefs = {
-      filters: { source: 'justjoinit', showApplied: true, showHidden: false },
+      filters: { source: 'justjoinit', appliedView: 'applied' as const, showHidden: false },
       minScore: 75,
       sort: { orderBy: 'score_percent' as const, order: 'asc' as const },
     };

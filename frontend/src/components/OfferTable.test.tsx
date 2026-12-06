@@ -57,6 +57,8 @@ function makeOffer(overrides: Partial<OfferSummary> = {}): OfferSummary {
     industry_tags: [],
     created_at: '2026-06-01T00:00:00Z',
     applied: false,
+    applied_via_repost: false,
+    expired: false,
     hide: false,
     notes: null,
     link_opened_at: null,
@@ -321,6 +323,59 @@ describe('OfferTable', () => {
 
     expect(patchOfferMock).toHaveBeenCalledWith(1, { applied: true });
     await waitFor(() => expect(onOfferPatchedMock).toHaveBeenCalledWith(updated));
+  });
+
+  it('unmarks an offer applied to within the cooldown', async () => {
+    const offer = makeOffer({
+      id: 1,
+      applied: true,
+      applied_at: '2026-06-01T00:00:00Z',
+      recently_applied_at: '2026-06-01T00:00:00Z',
+    });
+    patchOfferMock.mockResolvedValue({ ...offer, applied: false });
+
+    renderTable([offer]);
+
+    const checkbox = screen.getByRole('checkbox', { name: /applied to/i });
+    expect(checkbox).toBeChecked();
+    await userEvent.click(checkbox);
+
+    expect(patchOfferMock).toHaveBeenCalledWith(1, { applied: false });
+  });
+
+  it('treats an offer applied to before the cooldown as fresh, so ticking it applies again', async () => {
+    const offer = makeOffer({
+      id: 1,
+      title: 'Old application',
+      applied: true,
+      applied_at: '2026-01-01T00:00:00Z',
+      recently_applied_at: null,
+    });
+    patchOfferMock.mockResolvedValue(offer);
+
+    renderTable([offer]);
+
+    const checkbox = screen.getByRole('checkbox', { name: /applied to/i });
+    expect(checkbox).not.toBeChecked();
+    expect(screen.getByText('Old application').closest('td')).not.toHaveClass('line-through');
+    expect(screen.getByText(/^Applied \d+d ago$/)).toBeInTheDocument();
+    await userEvent.click(checkbox);
+
+    expect(patchOfferMock).toHaveBeenCalledWith(1, { applied: true });
+  });
+
+  it('crosses out an offer whose repost was applied to and says so', () => {
+    const offer = makeOffer({
+      title: 'Reposted job',
+      recently_applied_at: '2026-06-01T00:00:00Z',
+      applied_via_repost: true,
+    });
+
+    renderTable([offer]);
+
+    expect(screen.getByText('Reposted job').closest('td')).toHaveClass('line-through');
+    expect(screen.getByText('Applied elsewhere')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /applied to/i })).not.toBeChecked();
   });
 
   it('calls patchOffer with hide:true and onOfferPatched when Hide is clicked', async () => {

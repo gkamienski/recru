@@ -68,6 +68,23 @@ class OfferSummary(BaseModel):
     industry_tags: list[str]
     created_at: datetime
     applied: bool
+    applied_at: datetime | None = Field(
+        default=None, description="When the offer was last marked applied (null when not applied)"
+    )
+    recently_applied_at: datetime | None = Field(
+        default=None,
+        description=(
+            "Most recent application within the applied cooldown (Settings.applied_cooldown_days) "
+            "to this offer or to a repost of it (same normalised title + company); null when none"
+        ),
+    )
+    applied_via_repost: bool = Field(
+        default=False,
+        description=(
+            "True when recently_applied_at comes from a repost of this offer (another board or "
+            "URL), not from this offer itself being marked applied within the cooldown"
+        ),
+    )
     hide: bool
     notes: str | None
     link_opened_at: datetime | None

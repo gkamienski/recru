@@ -2,8 +2,9 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, case, delete, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.api.deps import SessionDep
 from app.db.models import Application, CVVersion, ScoringFailure, Source
@@ -11,6 +12,7 @@ from app.db.models import MatchScore as MatchScoreModel
 from app.db.models import Offer as OfferModel
 from app.db.profile_repo import get_active_profile
 from app.ingestion.expiry import expired_clause, offer_is_expired
+from app.ingestion.repost import applied_cooldown_cutoff
 from app.schemas.match_score import MatchScoreResponse
 from app.schemas.offer import (
     DeleteOffersResponse,
@@ -32,11 +34,20 @@ MAX_PAGE_SIZE = 200
 _NO_ACTIVE_PROFILE_ID = -1
 
 
+def _own_application_is_recent(offer: OfferModel, cutoff: datetime | None) -> bool:
+    return (
+        offer.applied
+        and offer.applied_at is not None
+        and (cutoff is None or offer.applied_at >= cutoff)
+    )
+
+
 def _offer_summary(
     offer: OfferModel,
     source: str,
     score_percent: int | None = None,
     dimensions: dict[str, Any] | None = None,
+    recently_applied_at: datetime | None = None,
 ) -> OfferSummary:
     # `source` is the connector key (falling back to the Source name), which is what
     # `offer_is_expired` needs to tell snapshot sources from job boards.
@@ -62,6 +73,12 @@ def _offer_summary(
         industry_tags=offer.industry_tags or [],
         created_at=offer.created_at,
         applied=offer.applied,
+        applied_at=offer.applied_at,
+        recently_applied_at=recently_applied_at,
+        applied_via_repost=(
+            recently_applied_at is not None
+            and not _own_application_is_recent(offer, applied_cooldown_cutoff())
+        ),
         hide=offer.hide,
         notes=offer.notes,
         link_opened_at=offer.link_opened_at,
@@ -80,9 +97,16 @@ def _red_flags_percent(dimensions: dict[str, Any] | None) -> int | None:
     return max(0, min(100, round(value * 100)))
 
 
-def _offer_detail(offer: OfferModel, source: str, score_percent: int | None = None) -> OfferDetail:
+def _offer_detail(
+    offer: OfferModel,
+    source: str,
+    score_percent: int | None = None,
+    recently_applied_at: datetime | None = None,
+) -> OfferDetail:
     return OfferDetail(
-        **_offer_summary(offer, source, score_percent).model_dump(),
+        **_offer_summary(
+            offer, source, score_percent, recently_applied_at=recently_applied_at
+        ).model_dump(),
         description=offer.description,
         raw_payload=offer.raw_payload,
         updated_at=offer.updated_at,
@@ -124,16 +148,81 @@ def _match_score_response(row: MatchScoreModel) -> MatchScoreResponse:
     )
 
 
+AppliedStatus = Literal["fresh", "applied"]
+
+
+def _recently_applied_at_column(cutoff: datetime | None) -> ColumnElement[Any]:
+    """Latest application within the cooldown to the listed offer or to any repost of it.
+
+    The correlated subquery looks up every offer sharing the listed offer's `repost_key` (the
+    offer itself included, via the `ix_offers_repost_key` index) that was marked applied within
+    the cooldown; the offer's own `applied_at` is folded in separately so an offer without a
+    key is still covered by its own application. Postgres's GREATEST ignores NULLs, so the
+    result is NULL only when neither applies.
+    """
+    other = aliased(OfferModel)
+    repost_applied_at = (
+        select(func.max(other.applied_at))
+        .where(
+            other.repost_key == OfferModel.repost_key,
+            other.applied.is_(True),
+            other.applied_at.is_not(None),
+            other.applied_at >= cutoff if cutoff is not None else true(),
+        )
+        .correlate(OfferModel)
+        .scalar_subquery()
+    )
+    own_recent = and_(
+        OfferModel.applied.is_(True),
+        OfferModel.applied_at.is_not(None),
+        OfferModel.applied_at >= cutoff if cutoff is not None else true(),
+    )
+    return func.greatest(repost_applied_at, case((own_recent, OfferModel.applied_at)))
+
+
+async def _recently_applied_at(session: AsyncSession, offer: OfferModel) -> datetime | None:
+    """Single-offer twin of `_recently_applied_at_column`."""
+    cutoff = applied_cooldown_cutoff()
+    latest = offer.applied_at if _own_application_is_recent(offer, cutoff) else None
+    if offer.repost_key is not None:
+        stmt = select(func.max(OfferModel.applied_at)).where(
+            OfferModel.repost_key == offer.repost_key,
+            OfferModel.applied.is_(True),
+            OfferModel.applied_at.is_not(None),
+        )
+        if cutoff is not None:
+            stmt = stmt.where(OfferModel.applied_at >= cutoff)
+        repost_latest: datetime | None = await session.scalar(stmt)
+        if repost_latest is not None and (latest is None or repost_latest > latest):
+            latest = repost_latest
+    return latest
+
+
 def _apply_visibility_filters(
-    stmt: Select[Any], *, applied: bool | None, show_hidden: bool, show_expired: bool
+    stmt: Select[Any],
+    *,
+    applied: bool | None,
+    applied_status: AppliedStatus | None,
+    recently_applied_at: ColumnElement[Any],
+    show_hidden: bool,
+    show_expired: bool,
 ) -> Select[Any]:
     if applied is not None:
         stmt = stmt.where(OfferModel.applied == applied)
+    if applied_status == "fresh":
+        stmt = stmt.where(recently_applied_at.is_(None))
+    elif applied_status == "applied":
+        stmt = stmt.where(or_(OfferModel.applied.is_(True), recently_applied_at.is_not(None)))
     if not show_hidden:
         stmt = stmt.where(OfferModel.hide.is_(False))
     if not show_expired:
-        # Applied offers stay visible even once expired, so they are never lost track of.
-        stmt = stmt.where(or_(~expired_clause(), OfferModel.applied.is_(True)))
+        if applied_status == "fresh":
+            # An offer whose cooldown has run out comes back as a fresh one, so it has to be
+            # open like any other fresh offer to be worth showing again.
+            stmt = stmt.where(~expired_clause())
+        else:
+            # Applied offers stay visible even once expired, so they are never lost track of.
+            stmt = stmt.where(or_(~expired_clause(), OfferModel.applied.is_(True)))
     return stmt
 
 
@@ -175,6 +264,16 @@ async def list_offers(
         ),
     ),
     applied: bool | None = Query(default=None),
+    applied_status: Literal["fresh", "applied"] | None = Query(
+        default=None,
+        description=(
+            "fresh: leave out offers applied to within the applied cooldown "
+            "(Settings.applied_cooldown_days), directly or through a repost of the same job "
+            "(same normalised title + company); once the cooldown runs out they come back. "
+            "applied: only offers marked applied or covered by such a recent application, "
+            "expired ones included. Unset: no filtering on applications."
+        ),
+    ),
     show_hidden: bool = Query(default=False),
     show_expired: bool = Query(
         default=False,
@@ -215,6 +314,10 @@ async def list_offers(
         .subquery()
     )
 
+    recently_applied_at = _recently_applied_at_column(applied_cooldown_cutoff()).label(
+        "recently_applied_at"
+    )
+
     stmt = (
         select(
             OfferModel,
@@ -222,6 +325,7 @@ async def list_offers(
             Source.name,
             latest_score.c.score_percent,
             latest_score.c.dimensions,
+            recently_applied_at,
         )
         .join(Source, OfferModel.source_id == Source.id)
         .outerjoin(latest_score, latest_score.c.offer_id == OfferModel.id)
@@ -253,7 +357,12 @@ async def list_offers(
     if min_score is not None:
         stmt = stmt.where(latest_score.c.score_percent >= min_score)
     stmt = _apply_visibility_filters(
-        stmt, applied=applied, show_hidden=show_hidden, show_expired=show_expired
+        stmt,
+        applied=applied,
+        applied_status=applied_status,
+        recently_applied_at=_recently_applied_at_column(applied_cooldown_cutoff()),
+        show_hidden=show_hidden,
+        show_expired=show_expired,
     )
 
     total = (await session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
@@ -285,8 +394,8 @@ async def list_offers(
 
     rows = (await session.execute(page_stmt)).all()
     items = [
-        _offer_summary(offer, connector or name, offer_score_percent, dimensions)
-        for offer, connector, name, offer_score_percent, dimensions in rows
+        _offer_summary(offer, connector or name, offer_score_percent, dimensions, recent_at)
+        for offer, connector, name, offer_score_percent, dimensions, recent_at in rows
     ]
     return OfferListResponse(items=items, total=total)
 
@@ -339,7 +448,9 @@ async def get_offer(offer_id: int, session: SessionDep) -> OfferDetail:
         raise HTTPException(status_code=404, detail=f"offer {offer_id} not found")
 
     offer, connector, name = row
-    return _offer_detail(offer, connector or name)
+    return _offer_detail(
+        offer, connector or name, recently_applied_at=await _recently_applied_at(session, offer)
+    )
 
 
 @router.patch("/offers/{offer_id}")
@@ -350,10 +461,21 @@ async def patch_offer(offer_id: int, payload: OfferEdit, session: SessionDep) ->
 
     update_fields = payload.model_dump(exclude_unset=True)
     link_opened = update_fields.pop("link_opened", None)
+    applied = update_fields.pop("applied", None)
     for field, value in update_fields.items():
         setattr(offer, field, value)
     if link_opened and offer.link_opened_at is None:
         offer.link_opened_at = datetime.now(UTC)
+    if applied is True:
+        # Marking applied stamps the time, unless the offer is already applied within the
+        # cooldown (a repeat call is a no-op); once the cooldown has run out, marking it again
+        # records a new application and starts a new cooldown.
+        if not _own_application_is_recent(offer, applied_cooldown_cutoff()):
+            offer.applied_at = datetime.now(UTC)
+        offer.applied = True
+    elif applied is False:
+        offer.applied = False
+        offer.applied_at = None
     await session.commit()
     await session.refresh(offer)
 
@@ -373,7 +495,12 @@ async def patch_offer(offer_id: int, payload: OfferEdit, session: SessionDep) ->
             .limit(1)
         )
 
-    return _offer_summary(offer, source.connector or source.name, score_percent)
+    return _offer_summary(
+        offer,
+        source.connector or source.name,
+        score_percent,
+        recently_applied_at=await _recently_applied_at(session, offer),
+    )
 
 
 @router.get("/offers/{offer_id}/score")

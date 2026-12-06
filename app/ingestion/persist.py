@@ -11,6 +11,7 @@ from app.db.models import Offer as OfferModel
 from app.dlq.service import record_failure
 from app.dlq.types import FailureType
 from app.ingestion.dedup import compute_dedup_hash, normalize_canonical_url
+from app.ingestion.repost import compute_repost_key
 from app.ingestion.salary_pl import estimate
 from app.schemas.offer import Offer
 
@@ -95,6 +96,7 @@ async def persist_offer(
         pg_insert(OfferModel)
         .values(
             dedup_hash=dedup_hash,
+            repost_key=compute_repost_key(offer.title, offer.company),
             raw_payload=raw_payload,
             salary_net_min=salary.net_min,
             salary_net_max=salary.net_max,

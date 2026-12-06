@@ -90,13 +90,19 @@ describe('OfferFilters', () => {
     expect(onChange).toHaveBeenLastCalledWith({ minSalary: 0 });
   });
 
-  it('calls onChange with showApplied when the checkbox is toggled', async () => {
+  it('defaults the applied view to hiding recently applied offers', () => {
+    renderFilters({}, vi.fn());
+
+    expect(screen.getByLabelText('Applied')).toHaveValue('fresh');
+  });
+
+  it('calls onChange with appliedView when the applied view changes', async () => {
     const onChange = vi.fn();
     renderFilters({}, onChange);
 
-    await userEvent.click(screen.getByLabelText('Show applied offers'));
+    await userEvent.selectOptions(screen.getByLabelText('Applied'), 'applied');
 
-    expect(onChange).toHaveBeenCalledWith({ showApplied: true });
+    expect(onChange).toHaveBeenCalledWith({ appliedView: 'applied' });
   });
 
   it('calls onChange with showHidden when the checkbox is toggled', async () => {
