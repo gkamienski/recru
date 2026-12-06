@@ -4,6 +4,7 @@ import { patchOffer, type OfferListSort, type OfferSummary } from '../api/offers
 import { useOfferScoreDetail } from '../hooks/useOfferScoreDetail';
 import { loadScoreAlertPrefs } from '../lib/scoreAlertPrefs';
 import { NotesEditor } from './NotesEditor';
+import { RedFlagBadge } from './RedFlagBadge';
 import { ScoreBadge } from './ScoreBadge';
 import { ScoreDrawer } from './ScoreDrawer';
 
@@ -91,10 +92,6 @@ function hasRedFlags(offer: OfferSummary): boolean {
   return offer.red_flags_percent != null && offer.red_flags_percent > 0;
 }
 
-function redFlagTitle(offer: OfferSummary): string | undefined {
-  return hasRedFlags(offer) ? `Red flags: ${offer.red_flags_percent}%` : undefined;
-}
-
 function rowClassName(offer: OfferSummary, minScorePercent: number): string {
   const classes = [
     'border-b border-[var(--color-border)] last:border-0 hover:bg-[var(--color-surface-hover)]',
@@ -111,6 +108,28 @@ function isHighlighted(offer: OfferSummary, minScorePercent: number): boolean {
     offer.score_percent != null &&
     offer.score_percent >= minScorePercent &&
     offer.link_opened_at == null
+  );
+}
+
+function OfferFlagBadges({ offer }: { offer: OfferSummary }) {
+  return (
+    <>
+      {hasRedFlags(offer) && (
+        <RedFlagBadge offerId={offer.id} redFlagsPercent={offer.red_flags_percent as number} />
+      )}
+      {offer.expired && (
+        <span
+          className="ml-2 rounded border border-[var(--color-border)] px-1.5 py-0.5 text-xs text-[var(--color-text-muted)]"
+          title={
+            offer.closed_at
+              ? 'Removed from the company careers board'
+              : 'Older than the configured max offer age'
+          }
+        >
+          Expired
+        </span>
+      )}
+    </>
   );
 }
 
@@ -232,11 +251,7 @@ export function OfferTable({
           </thead>
           <tbody>
             {offers.map((offer) => (
-              <tr
-                key={offer.id}
-                className={rowClassName(offer, minScorePercent)}
-                title={redFlagTitle(offer)}
-              >
+              <tr key={offer.id} className={rowClassName(offer, minScorePercent)}>
                 <td className={`px-4 py-3${isRecentlyApplied(offer) ? ' line-through' : ''}`}>
                   {offer.canonical_url ? (
                     <a
@@ -251,18 +266,7 @@ export function OfferTable({
                   ) : (
                     offer.title
                   )}
-                  {offer.expired && (
-                    <span
-                      className="ml-2 rounded border border-[var(--color-border)] px-1.5 py-0.5 text-xs text-[var(--color-text-muted)]"
-                      title={
-                        offer.closed_at
-                          ? 'Removed from the company careers board'
-                          : 'Older than the configured max offer age'
-                      }
-                    >
-                      Expired
-                    </span>
-                  )}
+                  <OfferFlagBadges offer={offer} />
                   {(() => {
                     const badge = appliedBadge(offer);
                     return (

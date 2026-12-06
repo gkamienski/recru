@@ -4,11 +4,11 @@ from app.connectors.solid_jobs import SolidJobsConnector
 from app.llm.matcher import (
     DIMENSION_WEIGHTS,
     MatcherError,
+    _build_messages,
     _cap_score_for_deal_breaker,
     _deal_breaker_hit,
     _MatcherOutput,
     _missing_hard_skills,
-    _build_messages,
     _title_exclusion_hit,
     _weighted_total,
     is_langchain_source,
