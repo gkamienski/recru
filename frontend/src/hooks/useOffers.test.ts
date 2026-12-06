@@ -33,6 +33,8 @@ function makeOffer(overrides: Partial<OfferSummary> = {}): OfferSummary {
     industry_tags: [],
     created_at: '2026-06-01T00:00:00Z',
     applied: false,
+    applied_via_repost: false,
+    expired: false,
     hide: false,
     notes: null,
     link_opened_at: null,
@@ -161,9 +163,9 @@ describe('useOffers', () => {
     }
   });
 
-  it('threads showApplied and showHidden through to fetchOffers', async () => {
+  it('threads appliedView and showHidden through to fetchOffers', async () => {
     const { result } = renderHook(() =>
-      useOffers({ showApplied: true, showHidden: true }, SORT, PAGE),
+      useOffers({ appliedView: 'applied', showHidden: true }, SORT, PAGE),
     );
 
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -174,7 +176,7 @@ describe('useOffers', () => {
         seniority: undefined,
         minSalary: undefined,
         minScore: undefined,
-        showApplied: true,
+        appliedView: 'applied',
         showHidden: true,
       },
       SORT,

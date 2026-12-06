@@ -1,6 +1,6 @@
 import type { ChangeEvent } from 'react';
 
-import type { OfferListFilters } from '../api/offers';
+import type { AppliedView, OfferListFilters } from '../api/offers';
 import { SENIORITY_LEVELS } from '../constants';
 import { useKnownSources } from '../hooks/useKnownSources';
 import { boolToSelectValue, selectValueToBool } from '../lib/triStateBoolean';
@@ -37,8 +37,8 @@ export function OfferFilters({ filters, onChange }: OfferFiltersProps) {
     onChange({ ...filters, minSalary: parsed });
   };
 
-  const handleShowAppliedChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onChange({ ...filters, showApplied: event.target.checked });
+  const handleAppliedViewChange = (event: ChangeEvent<HTMLSelectElement>) => {
+    onChange({ ...filters, appliedView: event.target.value as AppliedView });
   };
 
   const handleShowHiddenChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -101,18 +101,21 @@ export function OfferFilters({ filters, onChange }: OfferFiltersProps) {
         />
       </label>
 
-      <div className="flex flex-col gap-1 text-sm text-[var(--color-text-muted)]">
-        <span>Applied</span>
-        <label className="input flex items-center gap-2 text-[var(--color-text)]">
-          <input
-            type="checkbox"
-            className="h-4 w-4 accent-[var(--color-accent)]"
-            checked={filters.showApplied ?? false}
-            onChange={handleShowAppliedChange}
-          />
-          Show applied offers
-        </label>
-      </div>
+      <label
+        className="flex flex-col gap-1 text-sm text-[var(--color-text-muted)]"
+        title="Offers you marked applied (or the same job posted elsewhere) stay out of the list for 30 days, then come back as fresh"
+      >
+        Applied
+        <select
+          className="input"
+          value={filters.appliedView ?? 'fresh'}
+          onChange={handleAppliedViewChange}
+        >
+          <option value="fresh">Hide applied (last 30 days)</option>
+          <option value="applied">Applied only</option>
+          <option value="all">All offers</option>
+        </select>
+      </label>
 
       <div className="flex flex-col gap-1 text-sm text-[var(--color-text-muted)]">
         <span>Visibility</span>

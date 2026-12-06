@@ -69,7 +69,7 @@ Use these terms consistently in code, schemas, and PR descriptions:
 
 | Term | Definition |
 |---|---|
-| **Offer** | A normalised job posting with exactly one Source. Alongside its ingestion-sourced fields, it carries four user-owned fields — `applied`, `hide`, `notes`, `link_opened_at` — set only via `PATCH /offers/{offer_id}`, never by ingestion or scoring |
+| **Offer** | A normalised job posting with exactly one Source. Alongside its ingestion-sourced fields, it carries five user-owned fields — `applied`, `applied_at`, `hide`, `notes`, `link_opened_at` — set only via `PATCH /offers/{offer_id}`, never by ingestion or scoring |
 | **Source** | The DB row holding one Connector's schedule, fetch-range, and enabled state — exactly one per registered Connector |
 | **Connector** | A job board integration's code identity: a string key (e.g. `solid_jobs`), its `JobBoardConnector` subclass, and its `ConnectorSpec` entry (name/label/dispatch) in `CONNECTOR_REGISTRY` |
 | **Raw Payload** | Unmodified API/scrape response stored at ingest time |

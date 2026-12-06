@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     # is off so tests with fixed historical dates are unaffected, and docker-compose.yml turns
     # it on (30) for the real stack.
     offer_max_age_days: int = 0
+    # An offer marked applied (or a repost of it, see app/ingestion/repost.py) stays out of the
+    # main offer list for this many days after `Offer.applied_at`, then shows up again so it
+    # can be applied to afresh. <= 0 keeps applied offers out of the main list for good.
+    applied_cooldown_days: int = 30
 
 
 @lru_cache

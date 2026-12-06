@@ -37,6 +37,8 @@ class Offer(Base):
     external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     canonical_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     dedup_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    # Same job reposted elsewhere (normalised title + company), see app/ingestion/repost.py.
+    repost_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     company: Mapped[str] = mapped_column(String(255), nullable=False)
     location: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -59,6 +61,9 @@ class Offer(Base):
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     industry_tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, server_default="[]")
     applied: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    # When the user last marked the offer applied (set by PATCH, cleared when unmarked). Drives
+    # the applied cooldown: see `Settings.applied_cooldown_days` and app/ingestion/repost.py.
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     hide: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     link_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

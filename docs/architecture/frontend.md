@@ -447,6 +447,32 @@ React + Vite + TypeScript, styled with Tailwind CSS, managed with `pnpm`.
   a duplicate `dedup_hash` — no ingestion-path code changes were needed, only a regression test
   (`test_reingest_does_not_reset_link_opened_at`).
 
+### Applied cooldown and reposts
+
+- **Purpose**: keep offers the user already applied to out of the main list, including the same
+  job reposted on another board or URL, and bring them back as fresh after 30 days. Design
+  rationale: `docs/adr/0029-applied-cooldown-and-repost-key.md`.
+- **Schema/DB**: migration `e2a4c6b8d0f1_offer_applied_at_repost_key` adds
+  `applied_at TIMESTAMPTZ NULL` (backfilled from `updated_at` for already-applied rows) and
+  `repost_key VARCHAR(64) NULL` with index `ix_offers_repost_key` (backfilled with
+  `compute_repost_key(title, company)`; `persist_offer` sets it on insert).
+- **`PATCH /offers/{offer_id}`**: `{"applied": true}` sets `applied = true` and stamps
+  `applied_at = now()` unless the offer is already applied within the cooldown (no-op);
+  `{"applied": false}` clears both.
+- **`GET /offers`**: new `applied_status` query param. `fresh` leaves out every offer with a
+  recent application (its own, or one on an offer sharing its `repost_key`) and, unlike the
+  legacy behaviour, applies the normal expiry rule to applied offers too; `applied` returns
+  offers marked applied or covered by a recent application, expired ones included; unset = no
+  filter. The legacy `applied` boolean param still works.
+- **`OfferSummary`** gains `applied_at`, `recently_applied_at` (latest application within the
+  cooldown, own or via repost) and `applied_via_repost`.
+- **UI**: the "Show applied offers" checkbox became an "Applied" select (`appliedView` in
+  `offerListPrefs`: `fresh` default / `applied` / `all`). Recently applied rows are crossed out
+  and dimmed, with an "Applied Nd ago" or "Applied elsewhere" badge; an offer past its cooldown
+  shows "Applied Nd ago" without crossing out. The row's Applied checkbox reflects the offer's
+  own application within the cooldown, so ticking an offer past its cooldown records a new
+  application.
+
 ### Per-connector offer counts + connector settings sub-pages
 
 - **Purpose**: the main page's connector cards and Settings' connector configuration both scale

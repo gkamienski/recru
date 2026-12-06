@@ -50,6 +50,43 @@ function formatPostedDate(postedAt: string | null): string {
   return new Date(postedAt).toLocaleDateString();
 }
 
+// Applied to within the cooldown (30 days), directly or through a repost of the same job.
+function isRecentlyApplied(offer: OfferSummary): boolean {
+  return offer.recently_applied_at != null;
+}
+
+// The Applied checkbox reflects this offer's own application within the cooldown: once the
+// cooldown has run out the offer is fresh again, and ticking it records a new application.
+function isOwnApplicationRecent(offer: OfferSummary): boolean {
+  return isRecentlyApplied(offer) && !offer.applied_via_repost;
+}
+
+function daysSince(iso: string): number {
+  return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000));
+}
+
+function appliedBadge(offer: OfferSummary): { label: string; title: string } | null {
+  if (offer.applied_via_repost && offer.recently_applied_at != null) {
+    return {
+      label: 'Applied elsewhere',
+      title: `You applied to the same job on another board or link on ${formatPostedDate(offer.recently_applied_at)}`,
+    };
+  }
+  if (offer.recently_applied_at != null) {
+    return {
+      label: `Applied ${daysSince(offer.recently_applied_at)}d ago`,
+      title: `Applied on ${formatPostedDate(offer.recently_applied_at)}`,
+    };
+  }
+  if (offer.applied && offer.applied_at != null) {
+    return {
+      label: `Applied ${daysSince(offer.applied_at)}d ago`,
+      title: 'More than 30 days ago, so the offer counts as fresh again',
+    };
+  }
+  return null;
+}
+
 function hasRedFlags(offer: OfferSummary): boolean {
   return offer.red_flags_percent != null && offer.red_flags_percent > 0;
 }
@@ -64,6 +101,7 @@ function rowClassName(offer: OfferSummary, minScorePercent: number): string {
   ];
   if (isHighlighted(offer, minScorePercent)) classes.push('card-accent');
   if (hasRedFlags(offer)) classes.push('row-red-flag');
+  if (isRecentlyApplied(offer)) classes.push('opacity-60');
   return classes.join(' ');
 }
 
@@ -133,7 +171,7 @@ export function OfferTable({
   const postedSortIndicator = sortIndicator(sort, 'posted_at');
 
   const handleToggleApplied = async (offer: OfferSummary) => {
-    const updated = await patchOffer(offer.id, { applied: !offer.applied });
+    const updated = await patchOffer(offer.id, { applied: !isOwnApplicationRecent(offer) });
     onOfferPatched(updated);
   };
 
@@ -199,7 +237,7 @@ export function OfferTable({
                 className={rowClassName(offer, minScorePercent)}
                 title={redFlagTitle(offer)}
               >
-                <td className="px-4 py-3">
+                <td className={`px-4 py-3${isRecentlyApplied(offer) ? ' line-through' : ''}`}>
                   {offer.canonical_url ? (
                     <a
                       href={offer.canonical_url}
@@ -225,6 +263,19 @@ export function OfferTable({
                       Expired
                     </span>
                   )}
+                  {(() => {
+                    const badge = appliedBadge(offer);
+                    return (
+                      badge && (
+                        <span
+                          className="ml-2 inline-block rounded border border-[var(--color-border)] px-1.5 py-0.5 text-xs text-[var(--color-text-muted)] no-underline"
+                          title={badge.title}
+                        >
+                          {badge.label}
+                        </span>
+                      )
+                    );
+                  })()}
                 </td>
                 <td className="px-4 py-3">{offer.company}</td>
                 <td className="px-4 py-3">{offer.source}</td>
@@ -251,7 +302,7 @@ export function OfferTable({
                   <input
                     type="checkbox"
                     aria-label={`Applied to ${offer.title}`}
-                    checked={offer.applied}
+                    checked={isOwnApplicationRecent(offer)}
                     onChange={() => handleToggleApplied(offer)}
                   />
                 </td>

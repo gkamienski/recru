@@ -1,4 +1,11 @@
-import type { OfferListFilters, OfferListSort, OfferOrder, OfferOrderBy } from '../api/offers';
+import {
+  APPLIED_VIEWS,
+  type AppliedView,
+  type OfferListFilters,
+  type OfferListSort,
+  type OfferOrder,
+  type OfferOrderBy,
+} from '../api/offers';
 
 export interface OfferListPrefs {
   filters: OfferListFilters;
@@ -12,10 +19,10 @@ const ORDER_BY_VALUES: OfferOrderBy[] = ['posted_at', 'score_percent'];
 const ORDER_VALUES: OfferOrder[] = ['asc', 'desc'];
 
 // Matches "Visibility"'s excluded-by-default semantics: a first-ever
-// visit, with nothing in storage yet, should still open on not-applied offers.
+// visit, with nothing in storage yet, should still open without recently applied offers.
 export function defaultOfferListPrefs(): OfferListPrefs {
   return {
-    filters: { showApplied: false },
+    filters: { appliedView: 'fresh' },
     minScore: '',
     sort: { orderBy: 'posted_at', order: 'desc' },
   };
@@ -33,6 +40,10 @@ function isOptionalBoolean(value: unknown): value is boolean | undefined {
   return value === undefined || typeof value === 'boolean';
 }
 
+function isOptionalAppliedView(value: unknown): value is AppliedView | undefined {
+  return value === undefined || APPLIED_VIEWS.includes(value as AppliedView);
+}
+
 function isValidFilters(value: unknown): value is OfferListFilters {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Record<string, unknown>;
@@ -42,7 +53,7 @@ function isValidFilters(value: unknown): value is OfferListFilters {
     isOptionalString(candidate.seniority) &&
     isOptionalNumber(candidate.minSalary) &&
     isOptionalNumber(candidate.minScore) &&
-    isOptionalBoolean(candidate.showApplied) &&
+    isOptionalAppliedView(candidate.appliedView) &&
     isOptionalBoolean(candidate.showHidden) &&
     isOptionalBoolean(candidate.showExpired)
   );
