@@ -4,6 +4,7 @@ import { patchOffer, type OfferListSort, type OfferSummary } from '../api/offers
 import { useOfferScoreDetail } from '../hooks/useOfferScoreDetail';
 import { loadScoreAlertPrefs } from '../lib/scoreAlertPrefs';
 import { NotesEditor } from './NotesEditor';
+import { RedFlagBadge } from './RedFlagBadge';
 import { ScoreBadge } from './ScoreBadge';
 import { ScoreDrawer } from './ScoreDrawer';
 
@@ -52,10 +53,6 @@ function formatPostedDate(postedAt: string | null): string {
 
 function hasRedFlags(offer: OfferSummary): boolean {
   return offer.red_flags_percent != null && offer.red_flags_percent > 0;
-}
-
-function redFlagTitle(offer: OfferSummary): string | undefined {
-  return hasRedFlags(offer) ? `Red flags: ${offer.red_flags_percent}%` : undefined;
 }
 
 function rowClassName(offer: OfferSummary, minScorePercent: number): string {
@@ -194,11 +191,7 @@ export function OfferTable({
           </thead>
           <tbody>
             {offers.map((offer) => (
-              <tr
-                key={offer.id}
-                className={rowClassName(offer, minScorePercent)}
-                title={redFlagTitle(offer)}
-              >
+              <tr key={offer.id} className={rowClassName(offer, minScorePercent)}>
                 <td className="px-4 py-3">
                   {offer.canonical_url ? (
                     <a
@@ -212,6 +205,12 @@ export function OfferTable({
                     </a>
                   ) : (
                     offer.title
+                  )}
+                  {hasRedFlags(offer) && (
+                    <RedFlagBadge
+                      offerId={offer.id}
+                      redFlagsPercent={offer.red_flags_percent as number}
+                    />
                   )}
                   {offer.expired && (
                     <span

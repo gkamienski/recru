@@ -406,7 +406,7 @@ describe('OfferTable', () => {
 
     const row = screen.getAllByRole('row')[1];
     expect(row.className).toContain('row-red-flag');
-    expect(row).toHaveAttribute('title', 'Red flags: 40%');
+    expect(screen.getByRole('button', { name: /red flags 40%/i })).toBeInTheDocument();
   });
 
   it.each([0, null, undefined])('does not outline a row with red_flags_percent %s', (value) => {
@@ -414,7 +414,7 @@ describe('OfferTable', () => {
 
     const row = screen.getAllByRole('row')[1];
     expect(row.className).not.toContain('row-red-flag');
-    expect(row).not.toHaveAttribute('title');
+    expect(screen.queryByRole('button', { name: /red flags/i })).not.toBeInTheDocument();
   });
 
   it('does not highlight a high-scoring offer with no canonical_url', () => {
