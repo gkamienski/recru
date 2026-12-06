@@ -810,6 +810,22 @@ export interface components {
       created_at: string;
       /** Applied */
       applied: boolean;
+      /**
+       * Applied At
+       * @description When the offer was last marked applied (null when not applied)
+       */
+      applied_at?: string | null;
+      /**
+       * Recently Applied At
+       * @description Most recent application within the applied cooldown (Settings.applied_cooldown_days) to this offer or to a repost of it (same normalised title + company); null when none
+       */
+      recently_applied_at?: string | null;
+      /**
+       * Applied Via Repost
+       * @description True when recently_applied_at comes from a repost of this offer (another board or URL), not from this offer itself being marked applied within the cooldown
+       * @default false
+       */
+      applied_via_repost: boolean;
       /** Hide */
       hide: boolean;
       /** Notes */
@@ -823,7 +839,7 @@ export interface components {
        * @description No longer open: removed from its company's careers board (closed_at set), or a job-board offer older than the configured max age
        * @default false
        */
-      expired?: boolean;
+      expired: boolean;
       /**
        * Score Percent
        * @description Active profile's most recent match score (0-100) for this offer, if scored
@@ -920,6 +936,22 @@ export interface components {
       created_at: string;
       /** Applied */
       applied: boolean;
+      /**
+       * Applied At
+       * @description When the offer was last marked applied (null when not applied)
+       */
+      applied_at?: string | null;
+      /**
+       * Recently Applied At
+       * @description Most recent application within the applied cooldown (Settings.applied_cooldown_days) to this offer or to a repost of it (same normalised title + company); null when none
+       */
+      recently_applied_at?: string | null;
+      /**
+       * Applied Via Repost
+       * @description True when recently_applied_at comes from a repost of this offer (another board or URL), not from this offer itself being marked applied within the cooldown
+       * @default false
+       */
+      applied_via_repost: boolean;
       /** Hide */
       hide: boolean;
       /** Notes */
@@ -933,7 +965,7 @@ export interface components {
        * @description No longer open: removed from its company's careers board (closed_at set), or a job-board offer older than the configured max age
        * @default false
        */
-      expired?: boolean;
+      expired: boolean;
       /**
        * Score Percent
        * @description Active profile's most recent match score (0-100) for this offer, if scored
@@ -1734,6 +1766,8 @@ export interface operations {
         /** @description Minimum acceptable match score percentage for the active profile; keeps offers scored at least this well (unscored offers are excluded whenever this is set) */
         min_score?: number | null;
         applied?: boolean | null;
+        /** @description fresh: leave out offers applied to within the applied cooldown (Settings.applied_cooldown_days), directly or through a repost of the same job (same normalised title + company); once the cooldown runs out they come back. applied: only offers marked applied or covered by such a recent application, expired ones included. Unset: no filtering on applications. */
+        applied_status?: ('fresh' | 'applied') | null;
         show_hidden?: boolean;
         /** @description Include expired offers (closed on their careers board, or job-board offers older than the configured max age); applied offers are always included */
         show_expired?: boolean;
